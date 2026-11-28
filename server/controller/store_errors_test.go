@@ -30,6 +30,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -66,9 +67,10 @@ func (b *syncBuffer) String() string {
 }
 
 // storeServer serves a store controller over a local OCI store, with the gRPC
-// logging interceptor the apiserver uses. It returns a client and the buffer
-// both the interceptor and the controller's own logger write JSON lines to.
-func storeServer(t *testing.T) (storev1.StoreServiceClient, *syncBuffer) {
+// logging interceptor the apiserver uses. It returns a connection to it and
+// the buffer the interceptor (JSON) and the controller's own logger (text)
+// write to.
+func storeServer(t *testing.T) (*grpc.ClientConn, *syncBuffer) {
 	t.Helper()
 
 	logs := &syncBuffer{}
@@ -100,7 +102,7 @@ func storeServer(t *testing.T) (storev1.StoreServiceClient, *syncBuffer) {
 
 	t.Cleanup(func() { _ = conn.Close() })
 
-	return storev1.NewStoreServiceClient(conn), logs
+	return conn, logs
 }
 
 // finishedCall returns the fields of the interceptor's JSON "finished call"
@@ -125,39 +127,47 @@ func missingCID() string {
 	return corev1.New(&typesv1alpha1.Record{Name: "not-pushed", SchemaVersion: "0.7.0"}).GetCid()
 }
 
-// A client that cancels a stream is not a server error: the call is logged
-// with the client's code at INFO, not as an Internal error that nests the
-// client's status.
-func TestStorePullCanceledByClientIsNotAnError(t *testing.T) {
-	client, logs := storeServer(t)
+// A client that cancels a stream is not a server error: every store stream
+// is logged with the client's code at INFO, not as an Internal error that
+// nests the client's status. The streams come from the service description,
+// so a stream added later is covered too.
+func TestStoreStreamsCanceledByClientAreNotErrors(t *testing.T) {
+	service := storev1.StoreService_ServiceDesc
 
-	ctx, cancel := context.WithCancel(t.Context())
+	for _, desc := range service.Streams {
+		t.Run(desc.StreamName, func(t *testing.T) {
+			conn, logs := storeServer(t)
 
-	stream, err := client.Pull(ctx)
-	require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
 
-	cancel()
+			stream, err := conn.NewStream(ctx, &desc, "/"+service.ServiceName+"/"+desc.StreamName)
+			require.NoError(t, err)
 
-	_, err = stream.Recv()
-	require.Equal(t, codes.Canceled, status.Code(err))
+			cancel()
 
-	require.Eventually(t, func() bool {
-		_, ok := finishedCall(logs.String())
+			require.Equal(t, codes.Canceled, status.Code(stream.RecvMsg(&emptypb.Empty{})))
 
-		return ok
-	}, eventuallyWait, eventuallyTick)
+			require.Eventually(t, func() bool {
+				_, ok := finishedCall(logs.String())
 
-	fields, _ := finishedCall(logs.String())
-	require.Equal(t, "Canceled", fields["grpc.code"])
-	require.Equal(t, "INFO", fields["level"])
-	require.NotContains(t, logs.String(), statusErrorPrefix)
+				return ok
+			}, eventuallyWait, eventuallyTick)
+
+			fields, _ := finishedCall(logs.String())
+			require.Equal(t, desc.StreamName, fields["grpc.method"])
+			require.Equal(t, "Canceled", fields["grpc.code"])
+			require.Equal(t, "INFO", fields["level"])
+			require.NotContains(t, logs.String(), statusErrorPrefix)
+		})
+	}
 }
 
 // A referrer for a record the node does not hold fails inside a successful
 // call: the response's error message reads without nested status text, and
 // the server logs the failure with its code.
 func TestStorePushReferrerForMissingRecord(t *testing.T) {
-	client, logs := storeServer(t)
+	conn, logs := storeServer(t)
+	client := storev1.NewStoreServiceClient(conn)
 	cid := missingCID()
 
 	stream, err := client.PushReferrer(t.Context())
@@ -199,7 +209,8 @@ func TestStorePushReferrerForMissingRecord(t *testing.T) {
 // protovalidate puts each violation on a line of its own; the status lists
 // them on one line and carries them as BadRequest details.
 func TestStorePushReferrerInvalidRequest(t *testing.T) {
-	client, _ := storeServer(t)
+	conn, _ := storeServer(t)
+	client := storev1.NewStoreServiceClient(conn)
 
 	stream, err := client.PushReferrer(t.Context())
 	require.NoError(t, err)
