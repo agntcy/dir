@@ -219,6 +219,24 @@ func TestSweepOrphanRows_GoesOnPastARowItCannotRemove(t *testing.T) {
 	assert.Equal(t, []string{gone}, db.removed)
 }
 
+func TestSweepOrphanRows_StopsWhenItsRunIsCancelled(t *testing.T) {
+	t.Parallel()
+
+	listed := cidOf(t, "listed")
+	gone := cidOf(t, "gone")
+
+	reg := &sweptRegistry{listed: []string{listed}, held: []string{listed}}
+	db := &sweptDB{rows: []string{listed, gone}}
+	task := newSweepTask(t, sweepConfig(), reg, db)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	task.sweepOrphanRows(ctx, &registrySnapshot{Timestamp: time.Now(), Tags: []string{listed}})
+
+	assert.Empty(t, db.removed, "no candidate is resolved or removed once the run is cancelled")
+}
+
 func TestSweepOrphanRows_RunsAtMostOncePerInterval(t *testing.T) {
 	t.Parallel()
 
