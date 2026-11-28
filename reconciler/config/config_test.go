@@ -10,6 +10,7 @@ import (
 	ansresolver "github.com/agntcy/dir/client/utils/identity/resolvers/ans"
 	"github.com/agntcy/dir/reconciler/recordevents"
 	"github.com/agntcy/dir/reconciler/tasks/identity"
+	"github.com/agntcy/dir/reconciler/tasks/indexer"
 	policytask "github.com/agntcy/dir/reconciler/tasks/policy"
 	"github.com/agntcy/dir/reconciler/tasks/publish"
 	synctask "github.com/agntcy/dir/reconciler/tasks/sync"
@@ -33,6 +34,8 @@ func TestLoadConfig_NoFile_ReturnsDefaults(t *testing.T) {
 	// Task defaults
 	assert.True(t, cfg.Regsync.Enabled)
 	assert.True(t, cfg.Indexer.Enabled)
+	assert.True(t, cfg.Indexer.OrphanSweep.Enabled)
+	assert.Equal(t, indexer.DefaultOrphanSweepInterval, cfg.Indexer.OrphanSweep.Interval)
 	assert.False(t, cfg.Prune.Enabled)
 	assert.Equal(t, 30*time.Minute, cfg.Prune.Interval)
 	assert.Nil(t, cfg.Prune.Criteria.Trusted, "trusted has no default: it excludes signature_statuses")
@@ -107,6 +110,8 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	t.Setenv("RECONCILER_REGSYNC_ENABLED", "false")
 	t.Setenv("RECONCILER_INDEXER_ENABLED", "false")
 	t.Setenv("RECONCILER_INDEXER_INTERVAL", "2h")
+	t.Setenv("RECONCILER_INDEXER_ORPHAN_SWEEP_ENABLED", "false")
+	t.Setenv("RECONCILER_INDEXER_ORPHAN_SWEEP_INTERVAL", "6h")
 	t.Setenv("RECONCILER_POLICY_EVALUATION_ENABLED", "true")
 	t.Setenv("RECONCILER_POLICY_EVALUATION_INTERVAL", "5m")
 	t.Setenv("RECONCILER_POLICY_EVALUATION_RECORD_TIMEOUT", "45s")
@@ -126,6 +131,8 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	assert.False(t, cfg.Regsync.Enabled)
 	assert.False(t, cfg.Indexer.Enabled)
 	assert.Equal(t, 2*time.Hour, cfg.Indexer.Interval)
+	assert.False(t, cfg.Indexer.OrphanSweep.Enabled)
+	assert.Equal(t, 6*time.Hour, cfg.Indexer.OrphanSweep.Interval)
 	assert.True(t, cfg.PolicyEvaluation.Enabled)
 	assert.Equal(t, 5*time.Minute, cfg.PolicyEvaluation.Interval)
 	assert.Equal(t, 45*time.Second, cfg.PolicyEvaluation.RecordTimeout)

@@ -3,7 +3,8 @@
 
 // Package indexer implements the reconciliation task for indexing records.
 // It monitors the local OCI registry for new records and indexes them into
-// the database to enable search functionality.
+// the database to enable search functionality, and removes from the database
+// the records the registry no longer holds.
 package indexer
 
 import (
@@ -46,6 +47,10 @@ type Task struct {
 
 	mu           sync.Mutex
 	lastSnapshot *registrySnapshot
+
+	// lastSweep is the time of the registry listing the last orphan sweep
+	// compared the index with. It is zero until the first sweep.
+	lastSweep time.Time
 }
 
 // registrySnapshot represents a point-in-time view of registry tags.
@@ -127,6 +132,8 @@ func (t *Task) Run(ctx context.Context) error {
 
 		t.lastSnapshot = snapshot
 
+		t.sweepOrphanRows(ctx, snapshot)
+
 		return nil
 	}
 
@@ -166,6 +173,8 @@ func (t *Task) Run(ctx context.Context) error {
 
 	// Update last snapshot
 	t.lastSnapshot = snapshot
+
+	t.sweepOrphanRows(ctx, snapshot)
 
 	if indexedCount > 0 && t.onIndexed != nil {
 		t.onIndexed()

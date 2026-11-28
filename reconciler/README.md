@@ -31,6 +31,7 @@ The indexer task monitors the local OCI registry and indexes records into the se
 2. Compares with the previous snapshot to detect new tags
 3. For each new tag, pulls the record from the local store and validates it
 4. Adds the record to the search database to enable search and filtering
+5. At most once per `indexer.orphan_sweep.interval` (1 hour by default), removes the rows of records the registry no longer holds, such as one left by a process stopped between a delete's two steps. A row is removed only when the registry answers that its record is not found; a registry that lists no records is not swept
 
 ### Identity Task
 

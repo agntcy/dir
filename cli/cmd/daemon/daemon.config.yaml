@@ -148,6 +148,13 @@ reconciler:
   indexer:
     enabled: true
     interval: 1m
+    # Removes the index rows of records the registry no longer holds, such as
+    # one left by a process stopped between a delete's two steps. A sweep lists
+    # every row, so it runs on the first indexer run at least this long after
+    # the previous one rather than on every run.
+    orphan_sweep:
+      enabled: true
+      interval: 1h
   signature:
     enabled: true
     interval: 1m
