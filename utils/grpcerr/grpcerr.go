@@ -55,9 +55,7 @@ type grpcStatus interface {
 // gives it: Canceled or DeadlineExceeded. The status is nil when err carries
 // none.
 func split(err error) (*status.Status, string) {
-	var carrier grpcStatus
-
-	if errors.As(err, &carrier) {
+	if carrier, ok := errors.AsType[grpcStatus](err); ok {
 		if st := carrier.GRPCStatus(); st != nil && st.Code() != codes.OK {
 			// err may wrap the status error: keep the context the wrapping
 			// added, and drop only the status error's prefix.
