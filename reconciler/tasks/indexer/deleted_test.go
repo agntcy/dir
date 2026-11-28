@@ -30,11 +30,13 @@ func (r *tagRegistry) Tags(_ context.Context, _ string, fn func([]string) error)
 	return fn(r.tags)
 }
 
-// rowsDB counts the rows the index holds for the one record under test.
+// rowsDB counts the rows the index holds for the one record under test, and
+// fails every removal with removeErr when it is set.
 type rowsDB struct {
 	types.SearchDatabaseAPI
 
-	rows int
+	rows      int
+	removeErr error
 }
 
 func (d *rowsDB) AddRecord(coretypes.Record) error {
@@ -44,6 +46,10 @@ func (d *rowsDB) AddRecord(coretypes.Record) error {
 }
 
 func (d *rowsDB) RemoveRecord(string) error {
+	if d.removeErr != nil {
+		return d.removeErr
+	}
+
 	if d.rows > 0 {
 		d.rows--
 	}
@@ -102,6 +108,25 @@ func TestRun_RemovesTheRowOfARecordDeletedWhileItWasIndexed(t *testing.T) {
 
 	assert.Zero(t, rows, "no row may outlive the deleted record")
 	assert.False(t, indexed, "a record whose row was removed again was not indexed")
+}
+
+// A row the index refuses to remove is a failure to index the record, not a
+// row that was removed.
+func TestIndexRecord_FailsWhenTheRowOfADeletedRecordCannotBeRemoved(t *testing.T) {
+	t.Parallel()
+
+	errRemove := errors.New("database is locked")
+	registry := &tagRegistry{tags: []string{indexedCID}}
+	db := &rowsDB{removeErr: errRemove}
+	store := &pullingStore{afterPull: func() { registry.resolveErr = errdef.ErrNotFound }}
+
+	task, err := NewTask(Config{Enabled: true}, ociconfig.Config{}, store, registry, db, nil)
+	require.NoError(t, err)
+
+	err = task.indexRecord(t.Context(), indexedCID)
+	require.ErrorIs(t, err, errRemove)
+	require.NotErrorIs(t, err, errDeletedWhileIndexing)
+	assert.Equal(t, 1, db.rows, "the row the index refused to remove is still there")
 }
 
 // Only a registry that says the record is gone removes the row: one that
