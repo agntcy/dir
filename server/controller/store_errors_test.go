@@ -54,6 +54,7 @@ func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	//nolint:wrapcheck // io.Writer implementations pass through the underlying error unwrapped.
 	return b.buf.Write(p)
 }
 
