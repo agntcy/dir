@@ -14,12 +14,14 @@ package regsync
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	storev1 "github.com/agntcy/dir/api/store/v1"
 	ociconfig "github.com/agntcy/dir/server/store/oci/config"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 )
 
@@ -114,7 +116,7 @@ func (t *Task) processPendingCreations(ctx context.Context) error {
 			defer wg.Done()
 
 			if err := t.processSync(ctx, sync); err != nil {
-				logger.Error("Failed to process sync creation", "sync_id", sync.GetID(), "error", err)
+				logger.Error("Failed to process sync creation", slog.String("sync_id", sync.GetID()), grpcerr.Attr(err))
 
 				return
 			}

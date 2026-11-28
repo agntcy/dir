@@ -9,6 +9,7 @@ import (
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	routingv1 "github.com/agntcy/dir/api/routing/v1"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -54,15 +55,13 @@ func (c *routingCtlr) List(req *routingv1.ListRequest, srv routingv1.RoutingServ
 
 	itemChan, err := c.routing.List(srv.Context(), req)
 	if err != nil {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to list: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to list")
 	}
 
 	// Stream ListResponse items directly to the client
 	for item := range itemChan {
 		if err := srv.Send(item); err != nil {
-			return status.Errorf(codes.Internal, "failed to send list response: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send list response")
 		}
 	}
 
@@ -74,15 +73,13 @@ func (c *routingCtlr) Search(req *routingv1.SearchRequest, srv routingv1.Routing
 
 	itemChan, err := c.routing.Search(srv.Context(), req)
 	if err != nil {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to search: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to search")
 	}
 
 	// Stream SearchResponse items directly to the client
 	for item := range itemChan {
 		if err := srv.Send(item); err != nil {
-			return status.Errorf(codes.Internal, "failed to send search response: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send search response")
 		}
 	}
 
@@ -102,9 +99,7 @@ func (c *routingCtlr) Unpublish(ctx context.Context, req *routingv1.UnpublishReq
 	for _, ref := range recordRefs.RecordRefs.GetRefs() {
 		record, err := c.getRecord(ctx, ref)
 		if err != nil {
-			st := status.Convert(err)
-
-			return nil, status.Errorf(st.Code(), "failed to get record: %s", st.Message())
+			return nil, grpcerr.Wrap(err, codes.Internal, "failed to get record")
 		}
 
 		// Wrap record with adapter for interface-based unpublishing
@@ -115,9 +110,7 @@ func (c *routingCtlr) Unpublish(ctx context.Context, req *routingv1.UnpublishReq
 
 		err = c.routing.Unpublish(ctx, adapter)
 		if err != nil {
-			st := status.Convert(err)
-
-			return nil, status.Errorf(st.Code(), "failed to unpublish: %s", st.Message())
+			return nil, grpcerr.Wrap(err, codes.Internal, "failed to unpublish")
 		}
 
 		routingLogger.Info("Successfully unpublished record", "cid", ref.GetCid())
@@ -150,16 +143,12 @@ func (c *routingCtlr) getRecord(ctx context.Context, ref *corev1.RecordRef) (*co
 
 	_, err := c.store.Lookup(ctx, ref)
 	if err != nil {
-		st := status.Convert(err)
-
-		return nil, status.Errorf(st.Code(), "failed to lookup object: %s", st.Message())
+		return nil, grpcerr.Wrap(err, codes.Internal, "failed to lookup object")
 	}
 
 	record, err := c.store.Pull(ctx, ref)
 	if err != nil {
-		st := status.Convert(err)
-
-		return nil, status.Errorf(st.Code(), "failed to pull object: %s", st.Message())
+		return nil, grpcerr.Wrap(err, codes.Internal, "failed to pull object")
 	}
 
 	return record, nil

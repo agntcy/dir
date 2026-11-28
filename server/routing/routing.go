@@ -23,7 +23,8 @@ import (
 	"github.com/agntcy/dir/server/ingest"
 	"github.com/agntcy/dir/server/policy"
 	"github.com/agntcy/dir/server/types"
-	"google.golang.org/grpc/status"
+	"github.com/agntcy/dir/utils/grpcerr"
+	"google.golang.org/grpc/codes"
 )
 
 type route struct {
@@ -81,18 +82,14 @@ func (r *route) Publish(ctx context.Context, record coretypes.Record) error {
 	// Always publish data locally for archival/querying
 	err := r.local.Publish(ctx, record)
 	if err != nil {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to publish locally: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to publish locally")
 	}
 
 	// Only publish to network if peers are available
 	if r.hasPeersInRoutingTable() {
 		err = r.remote.Publish(ctx, record)
 		if err != nil {
-			st := status.Convert(err)
-
-			return status.Errorf(st.Code(), "failed to publish to the network: %s", st.Message())
+			return grpcerr.Wrap(err, codes.Internal, "failed to publish to the network")
 		}
 	}
 
@@ -124,9 +121,7 @@ func (r *route) Search(ctx context.Context, req *routingv1.SearchRequest) (<-cha
 func (r *route) Unpublish(ctx context.Context, record coretypes.Record) error {
 	err := r.local.Unpublish(ctx, record)
 	if err != nil {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to unpublish locally: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to unpublish locally")
 	}
 
 	// Emit RECORD_UNPUBLISHED event after successful unpublication

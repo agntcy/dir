@@ -9,6 +9,7 @@ import (
 	"io"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"google.golang.org/grpc/codes"
@@ -54,7 +55,7 @@ func (s *store) PushReferrer(ctx context.Context, recordCID string, referrer *co
 	// Check if record exists before pushing referrer
 	_, err := s.Lookup(ctx, &corev1.RecordRef{Cid: recordCID})
 	if err != nil {
-		return nil, status.Errorf(codes.NotFound, "record not found for CID %s: %v", recordCID, err)
+		return nil, grpcerr.Wrap(err, codes.Internal, "failed to look up the subject record")
 	}
 
 	// Route based on referrer type

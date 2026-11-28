@@ -7,6 +7,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	synctask "github.com/agntcy/dir/reconciler/tasks/sync"
 	serverpolicy "github.com/agntcy/dir/server/policy"
 	servertypes "github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"oras.land/oras-go/v2/registry"
 )
@@ -468,7 +470,7 @@ func (s *Service) executeTask(ctx context.Context, task tasks.Task) {
 	duration := time.Since(startTime)
 
 	if err != nil {
-		logger.Error("Task execution failed", "name", task.Name(), "duration", duration, "error", err)
+		logger.Error("Task execution failed", slog.String("name", task.Name()), slog.Duration("duration", duration), grpcerr.Attr(err))
 	} else {
 		logger.Debug("Task execution completed", "name", task.Name(), "duration", duration)
 	}

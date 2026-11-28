@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/agntcy/dir/server/authn"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors"
 	grpc_logging "github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/logging"
 	"google.golang.org/grpc/codes"
@@ -19,6 +20,10 @@ const (
 	CorrelationIDKey = "x-correlation-id"
 	UserAgentKey     = "user-agent"
 )
+
+// MessageKey is the log field that holds a failed call's status message,
+// without the "rpc error: code = X desc = " prefix: the code is in grpc.code.
+const MessageKey = "grpc.message"
 
 // Typical field count for pre-allocating fields slice.
 // Includes: spiffe_id, request_id, correlation_id, user_agent (4 keys + 4 values = 8 items).
@@ -119,6 +124,12 @@ func ServerCodeToLevel(code codes.Code) grpc_logging.Level {
 	}
 }
 
+// ErrorFields logs a failed call's error as its status message alone, under
+// MessageKey, beside the code the interceptor logs as grpc.code.
+func ErrorFields(err error) grpc_logging.Fields {
+	return grpc_logging.Fields{MessageKey, grpcerr.Message(err)}
+}
+
 // ShouldLog determines whether a gRPC call should be logged.
 // It filters out noisy endpoints like health checks and readiness probes.
 func ShouldLog(fullMethodName string) bool {
@@ -142,6 +153,9 @@ func DefaultOptions() []grpc_logging.Option {
 
 		// Map status codes to appropriate log levels
 		grpc_logging.WithLevels(ServerCodeToLevel),
+
+		// Log the status message apart from the code
+		grpc_logging.WithErrorFields(ErrorFields),
 	}
 }
 
@@ -168,5 +182,8 @@ func VerboseOptions() []grpc_logging.Option {
 
 		// Map status codes to appropriate log levels
 		grpc_logging.WithLevels(ServerCodeToLevel),
+
+		// Log the status message apart from the code
+		grpc_logging.WithErrorFields(ErrorFields),
 	}
 }

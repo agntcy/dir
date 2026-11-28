@@ -19,6 +19,7 @@ import (
 	"io"
 
 	routingv1 "github.com/agntcy/dir/api/routing/v1"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -96,7 +97,7 @@ func (c *Client) Search(ctx context.Context, req *routingv1.SearchRequest) (<-ch
 			}
 
 			if err != nil {
-				logger.Error("error receiving search result", "error", err)
+				logger.Error("error receiving search result", grpcerr.Attr(err))
 
 				return
 			}

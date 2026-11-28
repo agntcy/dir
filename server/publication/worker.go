@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
@@ -14,6 +15,7 @@ import (
 	databaseutils "github.com/agntcy/dir/server/database/utils"
 	publypes "github.com/agntcy/dir/server/publication/types"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 )
 
 // Worker processes publication requests from the work queue.
@@ -106,7 +108,8 @@ func (w *Worker) processPublication(ctx context.Context, workItem publypes.WorkI
 
 	for _, cid := range cids {
 		if err := w.announceToDHT(timeoutCtx, cid); err != nil {
-			logger.Error("Failed to announce CID to DHT", "publication_id", workItem.PublicationID, "cid", cid, "error", err)
+			logger.Error("Failed to announce CID to DHT",
+				slog.String("publication_id", workItem.PublicationID), slog.String("cid", cid), grpcerr.Attr(err))
 		} else {
 			successCount++
 

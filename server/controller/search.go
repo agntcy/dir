@@ -6,12 +6,14 @@ package controller
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	searchv1 "github.com/agntcy/dir/api/search/v1"
 	databaseutils "github.com/agntcy/dir/server/database/utils"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -165,7 +167,7 @@ func (c *searchCtlr) SearchCIDs(req *searchv1.SearchCIDsRequest, srv searchv1.Se
 
 	for _, cid := range recordCIDs {
 		if err := srv.Send(&searchv1.SearchCIDsResponse{RecordCid: cid}); err != nil {
-			return fmt.Errorf("failed to send record CID: %w", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send record CID")
 		}
 	}
 
@@ -193,18 +195,18 @@ func (c *searchCtlr) SearchRecords(req *searchv1.SearchRecordsRequest, srv searc
 
 	for _, cid := range recordCIDs {
 		if err := srv.Context().Err(); err != nil {
-			return fmt.Errorf("client disconnected: %w", err)
+			return grpcerr.Wrap(err, codes.Internal, "client disconnected")
 		}
 
 		record, err := c.store.Pull(srv.Context(), &corev1.RecordRef{Cid: cid})
 		if err != nil {
-			searchLogger.Warn("Failed to pull record from store", "cid", cid, "error", err)
+			searchLogger.Warn("Failed to pull record from store", slog.String("cid", cid), grpcerr.Attr(err))
 
 			continue
 		}
 
 		if err := srv.Send(&searchv1.SearchRecordsResponse{Record: record}); err != nil {
-			return fmt.Errorf("failed to send record: %w", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send record")
 		}
 	}
 

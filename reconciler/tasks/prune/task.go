@@ -11,10 +11,12 @@ package prune
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -113,7 +115,7 @@ func (t *Task) Run(ctx context.Context) error {
 		}
 
 		if err := t.prune(ctx, cid); err != nil {
-			logger.Warn("Failed to prune record", "cid", cid, "error", err)
+			logger.Warn("Failed to prune record", slog.String("cid", cid), grpcerr.Attr(err))
 
 			failed++
 

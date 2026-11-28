@@ -10,6 +10,7 @@ import (
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	rpc "github.com/libp2p/go-libp2p-gorpc"
 	"github.com/libp2p/go-libp2p/core/host"
@@ -98,9 +99,7 @@ func (r *RPCAPI) Lookup(ctx context.Context, in *corev1.RecordRef, out *LookupRe
 	}
 
 	if err != nil {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to lookup: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to lookup")
 	}
 
 	// write result
@@ -129,17 +128,13 @@ func (r *RPCAPI) Pull(ctx context.Context, in *corev1.RecordRef, out *PullRespon
 	}
 
 	if err != nil {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to lookup: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to lookup")
 	}
 
 	// pull data
 	record, err := r.service.store.Pull(ctx, in)
 	if err != nil {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to pull: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to pull")
 	}
 
 	canonicalBytes, err := record.Marshal()
@@ -206,9 +201,7 @@ func (r *RPCAPI) ListReferrers(ctx context.Context, in *corev1.RecordRef, out *L
 	}
 
 	if err != nil && !errors.Is(err, errReferrerListCap) {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to list referrers: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to list referrers")
 	}
 
 	if truncated {
@@ -275,9 +268,7 @@ func (r *RPCAPI) PullReferrer(ctx context.Context, in *PullReferrerRequest, out 
 	}
 
 	if err != nil && !errors.Is(err, errReferrerFound) {
-		st := status.Convert(err)
-
-		return status.Errorf(st.Code(), "failed to pull referrer: %s", st.Message())
+		return grpcerr.Wrap(err, codes.Internal, "failed to pull referrer")
 	}
 
 	if matched == nil {
@@ -368,7 +359,7 @@ func (s *Service) Lookup(ctx context.Context, peer peer.ID, req *corev1.RecordRe
 
 	err := s.rpcClient.CallContext(ctx, peer, DirService, DirServiceFuncLookup, req, &resp)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to call remote peer: %v", err)
+		return nil, remoteError(err)
 	}
 
 	return &corev1.RecordRef{
@@ -383,7 +374,7 @@ func (s *Service) Pull(ctx context.Context, peer peer.ID, req *corev1.RecordRef)
 
 	err := s.rpcClient.CallContext(ctx, peer, DirService, DirServiceFuncPull, req, &resp)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to call remote peer: %v", err)
+		return nil, remoteError(err)
 	}
 
 	record, err := corev1.UnmarshalRecord(resp.Data)
@@ -401,7 +392,7 @@ func (s *Service) ListReferrers(ctx context.Context, peerID peer.ID, req *corev1
 
 	err := s.rpcClient.CallContext(ctx, peerID, DirService, DirServiceFuncListReferrers, req, &resp)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to call remote peer: %v", err)
+		return nil, remoteError(err)
 	}
 
 	return resp.Referrers, nil
@@ -432,7 +423,7 @@ func (s *Service) PullReferrer(
 
 	err := s.rpcClient.CallContext(ctx, peerID, DirService, DirServiceFuncPullReferrer, req, &resp)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to call remote peer: %v", err)
+		return nil, remoteError(err)
 	}
 
 	return referrerFromResponse(&resp)
@@ -482,3 +473,15 @@ func validateRecordRef(recordRef *corev1.RecordRef) error {
 
 // NOTE: List RPC client method removed since List is a local-only operation
 // Use Search for network-wide record discovery instead
+
+// remoteError returns the error of a call to a remote peer as a status error.
+// libp2p RPC carries only the text of the status the peer answered with, so
+// its code is read back from that text: a record the peer does not hold stays
+// NotFound. Any other failure, such as an unreachable peer, is Internal.
+func remoteError(err error) error {
+	if st, ok := grpcerr.Parse(err.Error()); ok {
+		err = st.Err()
+	}
+
+	return grpcerr.Wrap(err, codes.Internal, "failed to call remote peer")
+}
