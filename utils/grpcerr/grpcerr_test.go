@@ -86,6 +86,14 @@ func TestWrap(t *testing.T) {
 			wantMsg:  "failed to push record: disk full",
 		},
 		{
+			name:     "an OK fallback becomes Unknown, so the error is not lost",
+			err:      errors.New("disk full"),
+			fallback: codes.OK,
+			msg:      "failed to push record",
+			wantCode: codes.Unknown,
+			wantMsg:  "failed to push record: disk full",
+		},
+		{
 			name:     "empty msg adds no context",
 			err:      notFound,
 			fallback: codes.Internal,
@@ -110,6 +118,20 @@ func TestWrap(t *testing.T) {
 
 func TestWrapNil(t *testing.T) {
 	require.NoError(t, Wrap(nil, codes.Internal, "unused"))
+}
+
+// Wrap stands in for fmt.Errorf("...: %w", err), so it must keep what err
+// wraps visible to errors.Is and errors.As.
+func TestWrapKeepsTheCause(t *testing.T) {
+	sentinel := errors.New("list cap reached")
+	notFound := status.Error(codes.NotFound, "record not found: cid1")
+
+	require.ErrorIs(t, Wrap(fmt.Errorf("walk: %w", sentinel), codes.Internal, "list referrers"), sentinel)
+	require.ErrorIs(t, Wrap(context.Canceled, codes.Internal, "search"), context.Canceled)
+	require.ErrorIs(t, Wrap(Wrap(notFound, codes.Internal, "inner"), codes.Internal, "outer"), notFound)
+
+	// A Wrap result wrapped again by fmt still gives up its code.
+	require.Equal(t, codes.NotFound, status.Code(fmt.Errorf("pull: %w", Wrap(notFound, codes.Internal, "lookup"))))
 }
 
 func TestWrapKeepsDetails(t *testing.T) {
@@ -192,6 +214,7 @@ func TestParse(t *testing.T) {
 		"failed to open stream: i/o deadline reached",
 		"rpc error: code = NotFound",
 		"rpc error: code = NoSuchCode desc = x",
+		"rpc error: code = OK desc = x", // no error carries OK; a peer's text must not turn into a success
 		"",
 	} {
 		_, ok := Parse(text)

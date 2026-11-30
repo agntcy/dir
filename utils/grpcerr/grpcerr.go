@@ -9,7 +9,8 @@
 // prefix at every layer and leaves the code inside the text. The rules:
 //
 //   - Create a status where its code is decided. Above that, add context with
-//     Wrap, which keeps the code and details and never nests the prefix. Do not
+//     Wrap, which keeps the code, the details and the wrapped error, and never
+//     nests the prefix. Do not
 //     write status.Errorf(codes.X, "...: %v", err) or fmt.Errorf("...: %w", err)
 //     for an err that may carry a status: the first nests the prefix and
 //     replaces the code, the second puts the prefix in the middle of the text.
@@ -70,12 +71,38 @@ func split(err error) (*status.Status, string) {
 	return nil, err.Error()
 }
 
+// statusError is the error Wrap returns: a status error that keeps the error
+// it was made from, so errors.Is and errors.As still find what that error
+// wraps, such as a sentinel or a context error.
+type statusError struct {
+	st    *status.Status
+	cause error
+}
+
+// Error prints the status the way grpc-go prints its own status errors.
+func (e *statusError) Error() string {
+	return e.st.Err().Error()
+}
+
+// GRPCStatus is where status.FromError, and so grpc-go, reads the code,
+// message and details from.
+func (e *statusError) GRPCStatus() *status.Status {
+	return e.st
+}
+
+// Unwrap returns the error Wrap was given.
+func (e *statusError) Unwrap() error {
+	return e.cause
+}
+
 // Wrap returns a status error whose message is msg, a colon, and err's
 // message without its status prefix. When err carries a status, directly or
 // wrapped, the result keeps its code and details. A context error becomes
-// Canceled or DeadlineExceeded, and any other error gets the fallback code,
-// which must not be codes.OK. An empty msg adds no context. Wrap returns nil
-// when err is nil.
+// Canceled or DeadlineExceeded, and any other error gets the fallback code; a
+// fallback of codes.OK becomes codes.Unknown, since an error must not read as
+// a success. An empty msg adds no context. The result unwraps to err, so
+// errors.Is and errors.As see through it as they see through
+// fmt.Errorf("...: %w", err). Wrap returns nil when err is nil.
 func Wrap(err error, fallback codes.Code, msg string) error {
 	if err == nil {
 		return nil
@@ -87,13 +114,17 @@ func Wrap(err error, fallback codes.Code, msg string) error {
 	}
 
 	if st == nil {
-		return status.Error(fallback, text) //nolint:wrapcheck // Wrap is the wrapping.
+		if fallback == codes.OK {
+			fallback = codes.Unknown
+		}
+
+		return &statusError{st: status.New(fallback, text), cause: err}
 	}
 
 	proto := st.Proto()
 	proto.Message = text
 
-	return status.ErrorProto(proto) //nolint:wrapcheck // Wrap is the wrapping.
+	return &statusError{st: status.FromProto(proto), cause: err}
 }
 
 // Message returns err's text without the "rpc error: code = X desc = " prefix
@@ -134,7 +165,8 @@ func Attr(err error) slog.Attr {
 // Parse reads text in the form a status error prints, "rpc error: code = X
 // desc = Y", back into a status. It is for status errors that crossed a
 // transport as plain text, such as libp2p RPC. ok is false when text is not
-// in that form.
+// in that form, or names codes.OK: no error carries an OK status, and a status
+// read from a peer's text must not turn its error into a success.
 func Parse(text string) (*status.Status, bool) {
 	rest, found := strings.CutPrefix(text, statusPrefix)
 	if !found {
@@ -147,7 +179,7 @@ func Parse(text string) (*status.Status, bool) {
 	}
 
 	code, found := codeNamed(name)
-	if !found {
+	if !found || code == codes.OK {
 		return nil, false
 	}
 

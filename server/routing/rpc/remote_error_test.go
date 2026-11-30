@@ -32,11 +32,21 @@ func TestRemoteError(t *testing.T) {
 			wantCode: codes.Internal,
 			wantMsg:  "failed to call remote peer: failed to open stream: i/o deadline reached",
 		},
+		{
+			// A peer's text that claims OK must not turn its error into a success.
+			name:     "a peer error that claims OK is Internal",
+			err:      errors.New("rpc error: code = OK desc = all good"),
+			wantCode: codes.Internal,
+			wantMsg:  "failed to call remote peer: rpc error: code = OK desc = all good",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			st := status.Convert(remoteError(tt.err))
+			err := remoteError(tt.err)
+			require.Error(t, err)
+
+			st := status.Convert(err)
 
 			require.Equal(t, tt.wantCode, st.Code())
 			require.Equal(t, tt.wantMsg, st.Message())
