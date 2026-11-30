@@ -26,3 +26,20 @@ func TestConfig_GetInterval(t *testing.T) {
 		})
 	}
 }
+
+func TestOrphanSweepConfig_GetInterval(t *testing.T) {
+	tests := []struct {
+		name     string
+		interval time.Duration
+		want     time.Duration
+	}{
+		{"zero uses default", 0, DefaultOrphanSweepInterval},
+		{"custom interval", 6 * time.Hour, 6 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &OrphanSweepConfig{Interval: tt.interval}
+			assert.Equal(t, tt.want, c.GetInterval())
+		})
+	}
+}

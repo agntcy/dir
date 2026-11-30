@@ -208,6 +208,14 @@ func LoadConfig() (*Config, error) {
 	_ = v.BindEnv("indexer.interval")
 	v.SetDefault("indexer.interval", indexer.DefaultInterval)
 
+	// Orphan sweep: removes the index rows of records the registry no longer
+	// holds, at most once per interval.
+	_ = v.BindEnv("indexer.orphan_sweep.enabled")
+	v.SetDefault("indexer.orphan_sweep.enabled", indexer.DefaultOrphanSweepEnabled)
+
+	_ = v.BindEnv("indexer.orphan_sweep.interval")
+	v.SetDefault("indexer.orphan_sweep.interval", indexer.DefaultOrphanSweepInterval)
+
 	//
 	// Signature task configuration (signature verification cache)
 	//
