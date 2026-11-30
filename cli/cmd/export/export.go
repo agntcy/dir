@@ -34,6 +34,7 @@ The --format flag selects the output format (required):
   mcp-ghcopilot  GitHub Copilot MCP configuration JSON
   mcp-claudecode Claude Code MCP configuration JSON (.mcp.json "mcpServers" shape)
   mcp-cursor     Cursor IDE MCP configuration JSON (.cursor/mcp.json "mcpServers" shape)
+  ai-catalog     AI Catalog document (application/ai-catalog+json)
 
 For raw OASF record JSON, use 'dirctl pull' (which supports --output-file,
 --output-dir, and search filters for batch retrieval).
@@ -45,6 +46,7 @@ Single-record examples:
   dirctl export my-agent:1.0 --format=agent-skill-bundle --output-file=./skill.gzip
   dirctl export my-mcp-server --format=mcp-claudecode --output-file=.mcp.json
   dirctl export my-mcp-server --format=mcp-cursor --output-file=.cursor/mcp.json
+  dirctl export my-agent:1.0 --format=ai-catalog --output-file=./ai-catalog.json
 
 Batch export from search results:
 
@@ -54,6 +56,7 @@ Batch export from search results:
   dirctl export --output-dir=./exports/ --format=mcp-ghcopilot --module "integration/mcp"
   dirctl export --output-dir=./claude-configs/ --format=mcp-claudecode --module "integration/mcp"
   dirctl export --output-dir=./cursor-configs/ --format=mcp-cursor --module "integration/mcp"
+  dirctl export --output-dir=./exports/ --format=ai-catalog --module "integration/a2a"
 `,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -79,7 +82,7 @@ Batch export from search results:
 func validateExportFormat(format string) error {
 	switch format {
 	case "":
-		return errors.New("--format is required (agent-skill, a2a, mcp-ghcopilot, mcp-claudecode, or mcp-cursor); for raw OASF records use `dirctl pull`")
+		return errors.New("--format is required (agent-skill, a2a, mcp-ghcopilot, mcp-claudecode, mcp-cursor, or ai-catalog); for raw OASF records use `dirctl pull`")
 	case exportfmt.FormatOASF:
 		return errors.New("raw OASF export has moved to `dirctl pull` (it supports --output-file, --output-dir, and search filters); `dirctl export` no longer supports --format=oasf")
 	default:

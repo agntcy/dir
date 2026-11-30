@@ -19,8 +19,8 @@ import (
 
 var Command = &cobra.Command{
 	Use:   "import",
-	Short: "Import MCP, A2A, Agent Skill, or OASF records into DIR from a registry, file, or directory",
-	Long: `Import MCP server, A2A AgentCard, Agent Skill, or OASF records into DIR. Records are transformed, enriched, optionally
+	Short: "Import MCP, A2A, Agent Skill, OASF, or AI Catalog records into DIR from a registry, file, or directory",
+	Long: `Import MCP server, A2A AgentCard, Agent Skill, OASF, or AI Catalog records into DIR. Records are transformed, enriched, optionally
 scanned, then pushed. The same pipeline runs for every source.
 
 Import kinds (--type):
@@ -29,10 +29,15 @@ Import kinds (--type):
   a2a            Local JSON: one A2A AgentCard or an array of cards, or a directory of such files (--file-path)
   agent-skill    Local directory: one Agent Skills folder containing SKILL.md (--file-path); see https://agentskills.io/specification
   oasf           Local JSON: records already in OASF format, or a directory of such files (--file-path); re-imports --dry-run output
+  ai-catalog     Local JSON: an AI Catalog document (application/ai-catalog+json), or a directory of such files (--file-path)
 
-For mcp, a2a and oasf, --file-path may be a directory, in which case every *.json
+For mcp, a2a, oasf and ai-catalog, --file-path may be a directory, in which case every *.json
 file directly inside it is imported. The search is not recursive, and a file that
 fails to parse is reported without stopping the rest of the run.
+
+An AI Catalog entry becomes one OASF record. Inline module data is copied through.
+URL-only entries are rejected and not fetched. Skills and domains restored from
+catalog tags are kept; entries without those tags still go through the configured enricher.
 
 Without --config, <home>/.agntcy/dir/import.config.yaml is used; it is created from
 the built-in defaults (LLM enricher) on first run so it can be edited.
@@ -46,6 +51,7 @@ Examples:
   dirctl import --type=a2a --file-path=./agent.json
   dirctl import --type=a2a --file-path=./agent-cards/
   dirctl import --type=agent-skill --file-path=./my-skill
+  dirctl import --type=ai-catalog --file-path=./ai-catalog.json
 
   dirctl import --type=mcp-registry --url=https://registry.modelcontextprotocol.io/v0.1 --sign --key=./cosign.key
 `,

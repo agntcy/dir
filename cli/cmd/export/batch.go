@@ -39,6 +39,8 @@ func getBatchFormatter(name string) batchFormatter {
 		return &mcpClaudeCodeBatchExporter{}
 	case "mcp-cursor":
 		return &mcpCursorBatchExporter{}
+	case exportfmt.FormatAICatalog:
+		return &catalogBatchExporter{}
 	default:
 		return nil
 	}
@@ -70,6 +72,29 @@ func defaultBatchExport(f exportfmt.Formatter, records []*corev1.Record, outputD
 		}
 
 		exported++
+	}
+
+	return exported, nil
+}
+
+// --- ai catalog batch ---
+
+type catalogBatchExporter struct{}
+
+func (f *catalogBatchExporter) FormatBatch(records []*corev1.Record, outputDir string, allVersions bool) (int, error) {
+	toExport := records
+	if !allVersions {
+		toExport = recordutil.LatestByName(records)
+	}
+
+	raw, exported, err := exportfmt.FormatCatalog(toExport)
+	if err != nil {
+		return 0, fmt.Errorf("failed to format AI catalog: %w", err)
+	}
+
+	outPath := filepath.Join(outputDir, "ai-catalog.json")
+	if err := os.WriteFile(outPath, raw, 0o600); err != nil { //nolint:mnd
+		return 0, fmt.Errorf("failed to write %s: %w", outPath, err)
 	}
 
 	return exported, nil

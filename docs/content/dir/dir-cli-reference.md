@@ -1170,13 +1170,15 @@ Fetch and import records from registries or local sources.
 | `mcp` | Local JSON (one server or array) | `--file-path` |
 | `a2a` | Local A2A AgentCard JSON | `--file-path` |
 | `agent-skill` | Local Agent Skills directory with `SKILL.md` | `--file-path` |
+| `oasf` | Local OASF record JSON | `--file-path` |
+| `ai-catalog` | Local AI Catalog document (`application/ai-catalog+json`) | `--file-path` |
 
 **Configuration Options:**
 
 | Flag | Environment Variable | Description | Required | Default |
 |------|---------------------|-------------|----------|---------|
 | `--config` | - | Path to a YAML import config file (enricher, scanner, authors, and more); values are overridden by command-line flags | No | - |
-| `--type` | - | Import kind (`mcp-registry`, `mcp`, `a2a`, `agent-skill`) | No | - |
+| `--type` | - | Import kind (`mcp-registry`, `mcp`, `a2a`, `agent-skill`, `oasf`, `ai-catalog`) | No | - |
 | `--url` | - | Registry base URL (required when `--type=mcp-registry`) | No | - |
 | `--file-path` | - | Path to local JSON file or skill directory | No | - |
 | `--output-cids` | - | Write imported CIDs to a file (one per line) | No | - |
@@ -1422,6 +1424,7 @@ Pull a record and transform it to the requested format.
 | `mcp-ghcopilot` | `.json` | GitHub Copilot MCP configuration JSON |
 | `mcp-claudecode` | `.json` | Claude Code MCP configuration JSON (`.mcp.json` `mcpServers` shape) |
 | `mcp-cursor` | `.json` | Cursor IDE MCP configuration JSON (`.cursor/mcp.json` `mcpServers` shape) |
+| `ai-catalog` | `.json` | AI Catalog document (`application/ai-catalog+json`). A batch export writes one `ai-catalog.json` |
 
 > **Note:** For raw OASF record JSON, use [`dirctl pull`](#dirctl-pull-reference) — it supports `--output-file`, `--output-dir`, and search filters for batch retrieval. `dirctl export` no longer accepts `--format=oasf`.
 
@@ -1451,6 +1454,7 @@ When `--output-dir` is used, at least one search filter is required. All standar
     - **mcp-ghcopilot**: All matched MCP servers are merged into a single `mcp.json` with combined `servers` and `inputs` maps.
     - **mcp-claudecode**: All matched MCP servers are merged into a single `mcp.json` with a combined `mcpServers` map.
     - **mcp-cursor**: All matched MCP servers are merged into a single `mcp.json` with a combined `mcpServers` map.
+    - **ai-catalog**: All matched records are merged into a single `ai-catalog.json`. Records without a catalog module are skipped.
 
 ??? example
 

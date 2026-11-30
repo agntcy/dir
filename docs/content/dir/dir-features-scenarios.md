@@ -435,6 +435,10 @@ dirctl export my-agent:1.0 --format=mcp-ghcopilot --output-file=./mcp.json
 
 # Batch export by module
 dirctl export --output-dir=./exports/ --format=a2a --module "integration/a2a"
+
+# AI Catalog document for one record, or one merged file for a search
+dirctl export my-agent:1.0 --format=ai-catalog --output-file=./ai-catalog.json
+dirctl import --type=ai-catalog --file-path=./ai-catalog.json
 ```
 
 By default, only the latest semver version is exported; use `--all-versions` to export every
