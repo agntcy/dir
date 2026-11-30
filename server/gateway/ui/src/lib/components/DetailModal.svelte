@@ -126,7 +126,7 @@
 					</table>
 			{:else if isSingleModule}
 				{@const exp = exportFormatForType(aicard.type)}
-				{@const name = aicard.data?.skillManifest?.name || aicard.displayName || 'Unnamed'}
+				{@const name = aicard.data?.skillManifest?.name || aicard.displayName || aicard.identifier || 'Unnamed'}
 				{@const version = aicard.data?.skillManifest?.version || aicard.version || '-'}
 				{@const filename = name.replace(/[^a-z0-9_-]/gi, '_') + '.' + exp.ext}
 					<table class="w-full text-left">

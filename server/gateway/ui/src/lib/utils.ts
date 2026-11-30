@@ -73,10 +73,10 @@ export function extractEntryName(entry: SubEntry): string {
 	const data = entry.data as Record<string, unknown> | undefined;
 	if (mt.includes('a2a')) {
 		const card = data?.card_data as Record<string, unknown> | undefined;
-		return (card?.name as string) || entry.displayName || 'Unnamed';
+		return (card?.name as string) || entry.displayName || entry.identifier || 'Unnamed';
 	}
-	if (mt.includes('mcp')) return (data?.name as string) || entry.displayName || 'Unnamed';
-	return entry.displayName || 'Unnamed';
+	if (mt.includes('mcp')) return (data?.name as string) || entry.displayName || entry.identifier || 'Unnamed';
+	return entry.displayName || entry.identifier || 'Unnamed';
 }
 
 export function extractEntryVersion(entry: SubEntry): string {
