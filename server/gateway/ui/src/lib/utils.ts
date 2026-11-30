@@ -58,14 +58,14 @@ export function extractCid(identifier: string): string {
 }
 
 export function exportFormatForType(type: string): ExportFormat {
-	if (type.includes('a2a')) return { format: 'a2a', label: 'Download JSON', ext: 'json' };
+	if (type.includes('a2a')) return { format: 'a2a', label: 'Download', ext: 'json' };
 	if (type.includes('mcp'))
-		return { format: 'mcp-ghcopilot', label: 'Download JSON', ext: 'json' };
+		return { format: 'mcp-ghcopilot', label: 'Download', ext: 'json' };
 	if (type.includes('agent-skills') && type.endsWith('+md'))
-		return { format: 'agent-skill', label: 'Download Markdown', ext: 'md' };
+		return { format: 'agent-skill', label: 'Download', ext: 'md' };
 	if (type.includes('agent-skills') && type.endsWith('+gzip'))
-		return { format: 'agent-skill-bundle', label: 'Download Bundle', ext: 'gzip' };
-	return { format: 'oasf', label: 'Download Asset', ext: 'json' };
+		return { format: 'agent-skill-bundle', label: 'Download', ext: 'gzip' };
+	return { format: 'oasf', label: 'Download', ext: 'json' };
 }
 
 export function extractEntryName(entry: SubEntry): string {
