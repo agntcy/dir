@@ -40,6 +40,7 @@ type Module interface {
 	GetID() uint64
 	GetData() map[string]any
 	GetArtifactMediaType() string
+	GetArtifactDigest() string
 	GetArtifact() *ModuleArtifact
 }
 

@@ -18,6 +18,7 @@ type moduleFixture struct {
 	name              string
 	data              map[string]any
 	artifactMediaType string
+	artifactDigest    string
 	artifact          *coretypes.ModuleArtifact
 }
 
@@ -26,6 +27,7 @@ func (m *moduleFixture) GetID() uint64                     { return m.id }
 func (m *moduleFixture) GetName() string                   { return m.name }
 func (m *moduleFixture) GetData() map[string]any           { return m.data }
 func (m *moduleFixture) GetArtifactMediaType() string      { return m.artifactMediaType }
+func (m *moduleFixture) GetArtifactDigest() string         { return m.artifactDigest }
 func (m *moduleFixture) GetArtifact() *coretypes.ModuleArtifact {
 	return m.artifact
 }
@@ -120,6 +122,7 @@ func TestAddRecord_PersistsModuleArtifact(t *testing.T) {
 				id:                202,
 				name:              "integration/mcp",
 				artifactMediaType: "application/mcp-server-card+json",
+				artifactDigest:    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 				data:              map[string]any{"name": "weather"},
 				artifact: &coretypes.ModuleArtifact{
 					Data: []byte(`{"name":"weather"}`),
@@ -142,6 +145,7 @@ func TestAddRecord_PersistsModuleArtifact(t *testing.T) {
 	require.Equal(t, "integration/mcp", modules[1].Name)
 	assert.Nil(t, modules[1].GetArtifact())
 	assert.Equal(t, "application/mcp-server-card+json", modules[1].ArtifactMediaType)
+	assert.Equal(t, "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", modules[1].ArtifactDigest)
 }
 
 func testDB(t *testing.T) *gorm.DB {

@@ -56,6 +56,7 @@ type RecordFilters struct {
 	LocatorURLs        []string
 	ModuleNames        []string
 	ModuleIDs          []uint64
+	ArtifactDigests    []string // Exact OASF module.artifact.digest values.
 	DomainIDs          []uint64
 	DomainNames        []string
 	CreatedAts         []string
@@ -101,6 +102,7 @@ type ExcludedRecordFilters struct {
 	DomainIDs          []uint64
 	ModuleNames        []string
 	ModuleIDs          []uint64
+	ArtifactDigests    []string
 	LocatorTypes       []string
 	LocatorURLs        []string
 	AnnotationKeys     []string
@@ -259,6 +261,14 @@ func WithModuleIDs(ids ...uint64) FilterOption {
 	}
 }
 
+// WithArtifactDigests filters records that have a module whose artifact digest
+// equals one of the given values. Matching is exact.
+func WithArtifactDigests(digests ...string) FilterOption {
+	return func(sc *RecordFilters) {
+		sc.ArtifactDigests = append(sc.ArtifactDigests, digests...)
+	}
+}
+
 // WithVerified filters records by whether they have a verified ownership claim.
 func WithVerified(verified bool) FilterOption {
 	return func(sc *RecordFilters) {
@@ -413,6 +423,14 @@ func WithoutModuleNames(names ...string) FilterOption {
 func WithoutModuleIDs(ids ...uint64) FilterOption {
 	return func(sc *RecordFilters) {
 		sc.Excluded.ModuleIDs = append(sc.Excluded.ModuleIDs, ids...)
+	}
+}
+
+// WithoutArtifactDigests excludes records that have a module whose artifact
+// digest equals any of the given values. Matching is exact.
+func WithoutArtifactDigests(digests ...string) FilterOption {
+	return func(sc *RecordFilters) {
+		sc.Excluded.ArtifactDigests = append(sc.Excluded.ArtifactDigests, digests...)
 	}
 }
 

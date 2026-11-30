@@ -26,6 +26,7 @@ type catalogModuleFixture struct {
 	name              string
 	data              map[string]any
 	artifactMediaType string
+	artifactDigest    string
 	artifact          *coretypes.ModuleArtifact
 }
 
@@ -35,6 +36,7 @@ func (m *catalogModuleFixture) GetID() uint64                     { return m.id 
 func (m *catalogModuleFixture) GetName() string                   { return m.name }
 func (m *catalogModuleFixture) GetData() map[string]any           { return m.data }
 func (m *catalogModuleFixture) GetArtifactMediaType() string      { return m.artifactMediaType }
+func (m *catalogModuleFixture) GetArtifactDigest() string         { return m.artifactDigest }
 func (m *catalogModuleFixture) GetArtifact() *coretypes.ModuleArtifact {
 	return m.artifact
 }

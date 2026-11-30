@@ -80,13 +80,15 @@ func (v *v1Adapter) GetModules() []coretypes.Module {
 	modules := make([]coretypes.Module, 0, len(v.record.GetModules()))
 	for _, m := range v.record.GetModules() {
 		artifactMediaType := ""
+		artifactDigest := ""
 
 		var artifact *coretypes.ModuleArtifact
 
 		if descriptor := m.GetArtifact(); descriptor != nil {
 			artifactMediaType = descriptor.GetMediaType()
+			artifactDigest = descriptor.GetDigest()
 			// Only an AI Catalog module carries its document on the artifact.
-			// Other modules keep the media type; their payload stays in data.
+			// Other modules keep the media type and digest; their payload stays in data.
 			if m.GetName() == aiCatalogModuleName {
 				artifact = moduleArtifact(descriptor)
 			}
@@ -98,6 +100,7 @@ func (v *v1Adapter) GetModules() []coretypes.Module {
 			ID:                uint64(m.GetId()),
 			Data:              m.GetData().AsMap(),
 			ArtifactMediaType: artifactMediaType,
+			ArtifactDigest:    artifactDigest,
 			Artifact:          artifact,
 		})
 	}

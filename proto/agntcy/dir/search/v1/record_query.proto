@@ -134,4 +134,10 @@ enum RecordQueryType {
   // Query for records whose ownership claim was verified.
   // Boolean field - only "true" is supported; negation is rejected.
   RECORD_QUERY_TYPE_OWNER_VERIFIED = 25;
+
+  // Query for a module artifact digest (OASF module.artifact.digest).
+  // Exact match only, no wildcard support. Value is "algorithm:hex",
+  // for example "sha256:abcd...". Matches a record when any of its modules
+  // carries that digest.
+  RECORD_QUERY_TYPE_ARTIFACT_DIGEST = 26;
 }

@@ -77,9 +77,7 @@ func applyExcludedJoinFilters(query *gorm.DB, ex *types.ExcludedRecordFilters) *
 		query = applyExcludedDomains(query, ex.DomainNames, ex.DomainIDs)
 	}
 
-	if len(ex.ModuleNames) > 0 || len(ex.ModuleIDs) > 0 {
-		query = applyExcludedModules(query, ex.ModuleNames, ex.ModuleIDs)
-	}
+	query = applyExcludedModules(query, ex.ModuleNames, ex.ModuleIDs, ex.ArtifactDigests)
 
 	if len(ex.LocatorTypes) > 0 || len(ex.LocatorURLs) > 0 {
 		query = applyExcludedLocators(query, ex.LocatorTypes, ex.LocatorURLs)
@@ -193,8 +191,12 @@ func applyExcludedDomains(query *gorm.DB, names []string, ids []uint64) *gorm.DB
 }
 
 // applyExcludedModules mirrors applyExcludedSkills for the modules table —
-// see applyExcludedSkills for why ID and name are OR'd, not AND'd.
-func applyExcludedModules(query *gorm.DB, names []string, ids []uint64) *gorm.DB {
+// see applyExcludedSkills for why ID, name, and artifact digest are OR'd, not AND'd.
+func applyExcludedModules(query *gorm.DB, names []string, ids []uint64, digests []string) *gorm.DB {
+	if len(names) == 0 && len(ids) == 0 && len(digests) == 0 {
+		return query
+	}
+
 	var matchConditions []string
 
 	var args []any
@@ -208,6 +210,11 @@ func applyExcludedModules(query *gorm.DB, names []string, ids []uint64) *gorm.DB
 		nameCond, nameArgs := utils.BuildWildcardCondition("ex.name", names)
 		matchConditions = append(matchConditions, nameCond)
 		args = append(args, nameArgs...)
+	}
+
+	if len(digests) > 0 {
+		matchConditions = append(matchConditions, "ex.artifact_digest IN ?")
+		args = append(args, digests)
 	}
 
 	inner := "ex.record_cid = records.record_cid AND (" + strings.Join(matchConditions, " OR ") + ")"

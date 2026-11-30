@@ -28,19 +28,20 @@ type FilterValues struct {
 // Filters holds the values for all record-search filter flags.
 // Embed this in any command's options struct to reuse the standard filter set.
 type Filters struct {
-	Names          FilterValues
-	Versions       FilterValues
-	SkillIDs       FilterValues
-	SkillNames     FilterValues
-	Locators       FilterValues
-	Modules        FilterValues
-	DomainIDs      FilterValues
-	DomainNames    FilterValues
-	CreatedAts     FilterValues
-	Authors        FilterValues
-	SchemaVersions FilterValues
-	ModuleIDs      FilterValues
-	Annotations    FilterValues
+	Names           FilterValues
+	Versions        FilterValues
+	SkillIDs        FilterValues
+	SkillNames      FilterValues
+	Locators        FilterValues
+	Modules         FilterValues
+	DomainIDs       FilterValues
+	DomainNames     FilterValues
+	CreatedAts      FilterValues
+	Authors         FilterValues
+	SchemaVersions  FilterValues
+	ModuleIDs       FilterValues
+	ArtifactDigests FilterValues
+	Annotations     FilterValues
 
 	ScanStatuses       FilterValues
 	ScanFailureReasons FilterValues
@@ -169,6 +170,13 @@ func (f *Filters) valueFilters() []valueFilter {
 			excludeUsage: "Exclude records with specific module ID (e.g., --exclude-module-id '201')",
 			queryType:    searchv1.RecordQueryType_RECORD_QUERY_TYPE_MODULE_ID,
 			values:       &f.ModuleIDs,
+		},
+		{
+			flag:         "artifact-digest",
+			usage:        "Search for records whose module artifact digest matches exactly (e.g., --artifact-digest 'sha256:abcd...')",
+			excludeUsage: "Exclude records whose module artifact digest matches exactly (e.g., --exclude-artifact-digest 'sha256:abcd...')",
+			queryType:    searchv1.RecordQueryType_RECORD_QUERY_TYPE_ARTIFACT_DIGEST,
+			values:       &f.ArtifactDigests,
 		},
 		{
 			flag:         "scan-status",

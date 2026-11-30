@@ -61,6 +61,7 @@ type testModule struct {
 	id                uint64
 	name              string
 	artifactMediaType string
+	artifactDigest    string
 }
 
 func (m *testModule) GetID() uint64                          { return m.id }
@@ -68,6 +69,7 @@ func (m *testModule) GetName() string                        { return m.name }
 func (m *testModule) GetData() map[string]any                { return nil }
 func (m *testModule) GetAnnotations() map[string]string      { return nil }
 func (m *testModule) GetArtifactMediaType() string           { return m.artifactMediaType }
+func (m *testModule) GetArtifactDigest() string              { return m.artifactDigest }
 func (m *testModule) GetArtifact() *coretypes.ModuleArtifact { return nil }
 
 type testDomain struct {
@@ -531,6 +533,59 @@ func TestGetRecordCIDs_RelatedTables(t *testing.T) {
 			assert.Len(t, cids, tc.expected)
 		})
 	}
+}
+
+func TestGetRecordCIDs_ArtifactDigest(t *testing.T) {
+	db := setupTestDB(t)
+
+	const (
+		catalogDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		otherDigest   = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+
+	require.NoError(t, db.AddRecord(&testRecord{
+		cid:           "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzd1",
+		name:          "directory.agntcy.org/example/catalog",
+		version:       "1.0.0",
+		schemaVersion: "0.8.0",
+		createdAt:     "2024-01-15T10:30:00Z",
+		modules: []coretypes.Module{
+			&testModule{id: 205, name: "integration/ai_catalog", artifactDigest: catalogDigest},
+			&testModule{id: 201, name: "integration/acp"},
+		},
+	}))
+	require.NoError(t, db.AddRecord(&testRecord{
+		cid:           "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzd2",
+		name:          "directory.agntcy.org/example/other",
+		version:       "1.0.0",
+		schemaVersion: "0.8.0",
+		createdAt:     "2024-01-15T10:30:00Z",
+		modules: []coretypes.Module{
+			&testModule{id: 202, name: "integration/mcp", artifactDigest: otherDigest},
+		},
+	}))
+
+	cids, err := db.GetRecordCIDs(types.WithArtifactDigests(catalogDigest))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzd1"}, cids)
+
+	// A wildcard is matched literally, so a prefix pattern does not hit the digest.
+	cids, err = db.GetRecordCIDs(types.WithArtifactDigests("sha256:aaa*"))
+	require.NoError(t, err)
+	assert.Empty(t, cids)
+
+	// Name and digest must match the same module row.
+	cids, err = db.GetRecordCIDs(types.WithArtifactDigests(catalogDigest), types.WithModuleNames("integration/acp"))
+	require.NoError(t, err)
+	assert.Empty(t, cids)
+
+	cids, err = db.GetRecordCIDs(types.WithArtifactDigests(catalogDigest), types.WithModuleNames("integration/ai_catalog"))
+	require.NoError(t, err)
+	assert.Len(t, cids, 1)
+
+	cids, err = db.GetRecordCIDs(types.WithoutArtifactDigests(catalogDigest))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzd2"}, cids)
 }
 
 func TestGetRecordCIDs_CombinedFilters(t *testing.T) {

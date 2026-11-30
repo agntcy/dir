@@ -209,6 +209,13 @@ func QueryToFilters(queries []*searchv1.RecordQuery) ([]types.FilterOption, erro
 
 			options = append(options, choose(query.GetNegate(), types.WithModuleIDs, types.WithoutModuleIDs)(u64))
 
+		case searchv1.RecordQueryType_RECORD_QUERY_TYPE_ARTIFACT_DIGEST:
+			// Digest is an exact content address. Wildcards are not applied;
+			// the value is matched with equality against modules.artifact_digest.
+			if digest := strings.TrimSpace(query.GetValue()); digest != "" {
+				options = append(options, choose(query.GetNegate(), types.WithArtifactDigests, types.WithoutArtifactDigests)(digest))
+			}
+
 		case searchv1.RecordQueryType_RECORD_QUERY_TYPE_VERIFIED:
 			options = append(options, types.WithVerified(strings.EqualFold(query.GetValue(), "true") != query.GetNegate()))
 

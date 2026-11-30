@@ -60,6 +60,7 @@ var valueFilterFlags = []struct {
 	{"author", searchv1.RecordQueryType_RECORD_QUERY_TYPE_AUTHOR},
 	{"schema-version", searchv1.RecordQueryType_RECORD_QUERY_TYPE_SCHEMA_VERSION},
 	{"module-id", searchv1.RecordQueryType_RECORD_QUERY_TYPE_MODULE_ID},
+	{"artifact-digest", searchv1.RecordQueryType_RECORD_QUERY_TYPE_ARTIFACT_DIGEST},
 	{"annotation", searchv1.RecordQueryType_RECORD_QUERY_TYPE_ANNOTATION},
 	{"scan-status", searchv1.RecordQueryType_RECORD_QUERY_TYPE_SCAN_STATUS},
 	{"scan-failure-reason", searchv1.RecordQueryType_RECORD_QUERY_TYPE_SCAN_FAILURE_REASON},

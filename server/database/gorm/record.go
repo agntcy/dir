@@ -479,8 +479,10 @@ func (d *DB) handleFilterOptions(query *gorm.DB, cfg *types.RecordFilters) *gorm
 		}
 	}
 
-	// Handle module filters with wildcard support.
-	if len(cfg.ModuleNames) > 0 {
+	// Handle module filters. Names are wildcarded; IDs and artifact digests are
+	// exact. One join covers every module predicate so they AND together on
+	// the same module row.
+	if len(cfg.ModuleNames) > 0 || len(cfg.ModuleIDs) > 0 || len(cfg.ArtifactDigests) > 0 {
 		query = query.Joins("JOIN modules ON modules.record_cid = records.record_cid")
 
 		if len(cfg.ModuleNames) > 0 {
@@ -488,6 +490,14 @@ func (d *DB) handleFilterOptions(query *gorm.DB, cfg *types.RecordFilters) *gorm
 			if condition != "" {
 				query = query.Where(condition, args...)
 			}
+		}
+
+		if len(cfg.ModuleIDs) > 0 {
+			query = query.Where("modules.module_id IN ?", cfg.ModuleIDs)
+		}
+
+		if len(cfg.ArtifactDigests) > 0 {
+			query = query.Where("modules.artifact_digest IN ?", cfg.ArtifactDigests)
 		}
 	}
 
@@ -583,16 +593,6 @@ func (d *DB) handleFilterOptions(query *gorm.DB, cfg *types.RecordFilters) *gorm
 		if condition != "" {
 			query = query.Where(condition, args...)
 		}
-	}
-
-	// Handle module ID filters.
-	if len(cfg.ModuleIDs) > 0 {
-		// Check if modules join already exists
-		if len(cfg.ModuleNames) == 0 {
-			query = query.Joins("JOIN modules ON modules.record_cid = records.record_cid")
-		}
-
-		query = query.Where("modules.module_id IN ?", cfg.ModuleIDs)
 	}
 
 	// Handle verified filter (the record has a verified ownership claim).

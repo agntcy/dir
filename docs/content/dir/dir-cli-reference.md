@@ -1727,6 +1727,7 @@ Omit the positional argument and use filter flags to query specific fields. All 
 | `--author` | Author name |
 | `--schema-version` | OASF schema version |
 | `--module-id` | Module ID |
+| `--artifact-digest` | Module artifact digest, exact match (e.g. `sha256:abcd...`). Wildcards are matched literally |
 | `--annotation` | Annotation key=value |
 | `--identity` | Subject of the record's identity claim (wildcards, e.g. `did:web:acme.com:*`) |
 | `--owner` | Subject of the record's ownership claim (wildcards, e.g. `did:web:acme.com`) |
@@ -1745,9 +1746,9 @@ Every filter above except the booleans has an `--exclude-` twin —
 `--exclude-name`, `--exclude-version`, `--exclude-skill-id`, `--exclude-skill`,
 `--exclude-locator`, `--exclude-module`, `--exclude-domain-id`, `--exclude-domain`,
 `--exclude-created-at`, `--exclude-author`, `--exclude-schema-version`,
-`--exclude-module-id`, `--exclude-annotation` and `--exclude-scan-severity`. `--identity` and `--owner` have no exclude form. Each is
+`--exclude-module-id`, `--exclude-artifact-digest`, `--exclude-annotation` and `--exclude-scan-severity`. `--identity` and `--owner` have no exclude form. Each is
 repeatable and takes the same values as the flag it mirrors; wildcards, comparison
-operators and `:` behave identically, and `!` is an ordinary character.
+operators and `:` behave identically, and `!` is an ordinary character. `--artifact-digest` is the exception: it compares the whole digest for equality.
 
 ```bash
 dirctl search --exclude-skill "natural_language_processing"

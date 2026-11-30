@@ -22,6 +22,11 @@ type Module struct {
 	// (e.g. application/agent-skills+gzip).
 	ArtifactMediaType string `gorm:"column:artifact_media_type;index"`
 
+	// ArtifactDigest is the OASF module.artifact.digest value when present
+	// ("algorithm:hex"). Indexed so an exact digest lookup does not scan the
+	// artifact payload. Empty when the descriptor has no digest.
+	ArtifactDigest string `gorm:"column:artifact_digest;index"`
+
 	// Data is the module's structured payload (e.g. the A2A agent card or
 	// MCP server definition).
 	//
@@ -55,6 +60,10 @@ func (module *Module) GetArtifactMediaType() string {
 	return module.ArtifactMediaType
 }
 
+func (module *Module) GetArtifactDigest() string {
+	return module.ArtifactDigest
+}
+
 func (module *Module) GetArtifact() *coretypes.ModuleArtifact {
 	return module.Artifact
 }
@@ -74,6 +83,7 @@ func convertModules(modules []coretypes.Module, recordCID string) []Module {
 			ModuleID:          module.GetID(),
 			Data:              module.GetData(),
 			ArtifactMediaType: module.GetArtifactMediaType(),
+			ArtifactDigest:    module.GetArtifactDigest(),
 			Artifact:          artifact,
 		}
 	}

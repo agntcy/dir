@@ -72,6 +72,35 @@ func TestQueryToFilters_ScanOutcomeQueries(t *testing.T) {
 	}
 }
 
+func TestQueryToFilters_ArtifactDigest(t *testing.T) {
+	const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+	opts, err := QueryToFilters([]*searchv1.RecordQuery{{
+		Type:  searchv1.RecordQueryType_RECORD_QUERY_TYPE_ARTIFACT_DIGEST,
+		Value: "  " + digest + "  ",
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{digest}, applyOpts(opts).ArtifactDigests)
+
+	opts, err = QueryToFilters([]*searchv1.RecordQuery{{
+		Type:   searchv1.RecordQueryType_RECORD_QUERY_TYPE_ARTIFACT_DIGEST,
+		Value:  digest,
+		Negate: true,
+	}})
+	require.NoError(t, err)
+
+	cfg := applyOpts(opts)
+	assert.Empty(t, cfg.ArtifactDigests)
+	assert.Equal(t, []string{digest}, cfg.Excluded.ArtifactDigests)
+
+	opts, err = QueryToFilters([]*searchv1.RecordQuery{{
+		Type:  searchv1.RecordQueryType_RECORD_QUERY_TYPE_ARTIFACT_DIGEST,
+		Value: "   ",
+	}})
+	require.NoError(t, err)
+	assert.Empty(t, applyOpts(opts).ArtifactDigests)
+}
+
 func TestQueryToFilters_NegateRoutesToExcluded(t *testing.T) {
 	tests := []struct {
 		name  string
