@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -26,6 +27,10 @@ import (
 )
 
 var logger = logging.Logger("reconciler/indexer")
+
+// errDeletedWhileIndexing reports a record deleted between the indexer's pull
+// and its write, whose row the indexer removed again.
+var errDeletedWhileIndexing = errors.New("record was deleted while it was indexed")
 
 // Task implements the indexer reconciliation task.
 // It scans the local OCI registry for unindexed records and adds them to the database.
@@ -151,7 +156,16 @@ func (t *Task) Run(ctx context.Context) error {
 			continue
 		}
 
-		if err := t.indexRecord(ctx, tag); err != nil {
+		err = t.indexRecord(ctx, tag)
+		if errors.Is(err, errDeletedWhileIndexing) {
+			logger.Info("Record was deleted while it was indexed, its row is removed", "tag", tag)
+
+			skippedCount++
+
+			continue
+		}
+
+		if err != nil {
 			logger.Error("Failed to index record", "tag", tag, "error", err)
 
 			failedCount++
@@ -306,6 +320,10 @@ func (t *Task) indexRecord(ctx context.Context, tag string) error {
 		return fmt.Errorf("failed to add record to database: %w", err)
 	}
 
+	if err := t.removeIfDeleted(ctx, tag); err != nil {
+		return err
+	}
+
 	// If this record has signature referrers in the store (e.g. synced with referrers),
 	// mark it as signed so the signature task will verify it.
 	if refStore, ok := t.store.(types.ReferrerStoreAPI); ok {
@@ -328,6 +346,43 @@ func (t *Task) indexRecord(ctx context.Context, tag string) error {
 	logger.Info("Successfully indexed record", "cid", tag)
 
 	return nil
+}
+
+// removeIfDeleted removes the row just written for cid when the registry no
+// longer holds the record, and then returns errDeletedWhileIndexing.
+//
+// A delete removes the record from the store and then its row. One that ran
+// between indexRecord's pull and its write left behind the row written after
+// it, with no record to serve: search and name resolution would keep
+// returning a CID that every lookup reports missing. Checking after the
+// write, not before it, closes that window: a delete not seen here has yet to
+// remove the row, and will.
+//
+// Only a definite not-found removes the row. The store's own Lookup reports
+// every failure to resolve as not found, so the registry is asked directly,
+// and a registry that cannot answer leaves the row as it is. Without a
+// registry that resolves tags, nothing is checked.
+func (t *Task) removeIfDeleted(ctx context.Context, cid string) error {
+	if t.manifests == nil {
+		return nil
+	}
+
+	_, err := t.manifests.Resolve(ctx, cid)
+	if err == nil {
+		return nil
+	}
+
+	if !ocistore.IsNotFound(err) {
+		logger.Warn("Could not check that an indexed record still exists, keeping its row", "cid", cid, "error", err)
+
+		return nil
+	}
+
+	if err := t.db.RemoveRecord(cid); err != nil {
+		return fmt.Errorf("failed to remove the row of a record deleted while it was indexed: %w", err)
+	}
+
+	return errDeletedWhileIndexing
 }
 
 // isDuplicateRecordError checks if the error indicates a duplicate record.
