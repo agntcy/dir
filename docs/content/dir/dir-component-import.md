@@ -60,6 +60,8 @@ for configuration details and YAML examples for each method.
 | `mcp` | Local MCP server JSON | `--file-path` |
 | `a2a` | Local A2A AgentCard JSON | `--file-path` |
 | `agent-skill` | Local Agent Skills directory with `SKILL.md` | `--file-path` |
+| `oasf` | Local OASF record JSON | `--file-path` |
+| `ai-catalog` | Local AI Catalog document (`application/ai-catalog+json`). Each inline entry becomes one OASF record. URL-only entries are rejected | `--file-path` |
 
 ## Export
 
@@ -86,10 +88,13 @@ for [discovery](dir-component-routing.md) (`--name`, `--version`, `--module`, `-
 | `mcp-ghcopilot` | `.json` | GitHub Copilot MCP configuration JSON |
 | `mcp-claudecode` | `.json` | Claude Code MCP configuration JSON (`.mcp.json` `mcpServers` shape) |
 | `mcp-cursor` | `.json` | Cursor IDE MCP configuration JSON (`.cursor/mcp.json` `mcpServers` shape) |
+| `ai-catalog` | `.json` | AI Catalog document. One record is one entry; a batch export merges matches into a single `ai-catalog.json` |
 
 Batch behaviour varies by format: `a2a` and `oasf` produce one file per record,
-`agent-skill` produces one subdirectory per skill, and `mcp-ghcopilot` / `mcp-claudecode` / `mcp-cursor`
-merge all matched MCP servers into a single configuration file.
+`agent-skill` produces one subdirectory per skill, `mcp-ghcopilot` / `mcp-claudecode` / `mcp-cursor`
+merge all matched MCP servers into a single configuration file, and `ai-catalog` merges
+matched records into one `ai-catalog.json`. The catalog document omits host, trust, scan,
+and usage metadata; those are added by the served catalog API.
 
 ## Related documentation
 

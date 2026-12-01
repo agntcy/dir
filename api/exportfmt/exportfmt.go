@@ -42,6 +42,7 @@ const (
 	FormatMCPGHCopiot      = "mcp-ghcopilot"
 	FormatMCPClaudeCode    = "mcp-claudecode"
 	FormatMCPCursor        = "mcp-cursor"
+	FormatAICatalog        = "ai-catalog"
 
 	// OASF MCP connection transport types.
 	connTypeStdio          = "stdio"

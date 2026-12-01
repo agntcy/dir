@@ -9,9 +9,9 @@
 #   dirctl import --config import.config.yaml --filter search=devtools --limit 50
 #   dirctl import --config import.config.yaml --dry-run --output-dir ./out
 
-type: mcp-registry            # mcp | mcp-registry | a2a | agent-skill
+type: mcp-registry            # mcp | mcp-registry | a2a | agent-skill | oasf | ai-catalog
 url: https://registry.modelcontextprotocol.io/v0.1
-# file_path: ./servers.json   # required when type is mcp | a2a | agent-skill
+# file_path: ./servers.json   # required when type is mcp | a2a | agent-skill | oasf | ai-catalog
 
 filters:
   search: analytics
