@@ -20,6 +20,7 @@ require (
 	github.com/agntcy/dir-runtime/discovery v1.6.0
 	github.com/agntcy/dir-runtime/server v1.6.0
 	github.com/agntcy/dir-runtime/store v1.6.0
+	github.com/agntcy/dir-runtime/utils v1.6.0
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/client v1.9.2
 	github.com/agntcy/dir/reconciler v1.9.2
@@ -112,7 +113,6 @@ require (
 	github.com/agentnameservice/ans-sdk-go v0.1.20 // indirect
 	github.com/agext/levenshtein v1.2.3 // indirect
 	github.com/agnivade/levenshtein v1.2.1 // indirect
-	github.com/agntcy/dir-runtime/utils v1.6.0 // indirect
 	github.com/alecthomas/chroma v0.10.0 // indirect
 	github.com/anchore/go-struct-converter v0.1.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
@@ -482,7 +482,7 @@ require (
 	github.com/peterbourgon/diskv v2.0.1+incompatible // indirect
 	github.com/pierrec/lz4/v4 v4.1.29 // indirect
 	github.com/pion/datachannel v1.6.0 // indirect
-	github.com/pion/dtls/v3 v3.1.4 // indirect
+	github.com/pion/dtls/v3 v3.1.13 // indirect
 	github.com/pion/ice/v4 v4.2.5 // indirect
 	github.com/pion/interceptor v0.1.45 // indirect
 	github.com/pion/logging v0.2.4 // indirect
@@ -495,6 +495,7 @@ require (
 	github.com/pion/srtp/v3 v3.0.10 // indirect
 	github.com/pion/stun/v3 v3.1.5 // indirect
 	github.com/pion/transport/v4 v4.0.2 // indirect
+	github.com/pion/transport/v5 v5.0.0 // indirect
 	github.com/pion/turn/v5 v5.0.3 // indirect
 	github.com/pion/webrtc/v4 v4.2.12 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
