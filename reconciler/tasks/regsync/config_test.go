@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConfig_GetInterval(t *testing.T) {
@@ -59,4 +61,18 @@ func TestConfig_GetTimeout(t *testing.T) {
 			assert.Equal(t, tt.want, c.GetTimeout())
 		})
 	}
+}
+
+func TestNewRegsyncConfig_ReferrerFilters(t *testing.T) {
+	cfg := NewRegsyncConfig()
+	require.NotNil(t, cfg.Defaults)
+	require.Len(t, cfg.Defaults.ReferrerFilters, len(corev1.VerifiableReferrerTypes))
+
+	gotTypes := make([]string, 0, len(cfg.Defaults.ReferrerFilters))
+	for _, f := range cfg.Defaults.ReferrerFilters {
+		gotTypes = append(gotTypes, f.Annotations[corev1.ReferrerTypeAnnotationKey])
+	}
+
+	assert.Equal(t, corev1.VerifiableReferrerTypes, gotTypes)
+	assert.NotContains(t, gotTypes, corev1.ScanReportReferrerType)
 }

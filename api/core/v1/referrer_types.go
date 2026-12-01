@@ -23,6 +23,16 @@ const (
 	OwnershipClaimReferrerType = "agntcy.dir.identity.v1.OwnershipClaim"
 )
 
+// VerifiableReferrerTypes lists the referrer types that a node can verify
+// locally and therefore accepts over remote sync. Unsigned remote assertions
+// such as ScanReportReferrerType are intentionally excluded.
+var VerifiableReferrerTypes = []string{
+	SignatureReferrerType,
+	PublicKeyReferrerType,
+	IdentityClaimReferrerType,
+	OwnershipClaimReferrerType,
+}
+
 // Annotation keys written on referrer manifests by the storage layer.
 // Referrers live in the same repository as the records they describe, so these
 // keys are also how consumers tell a referrer manifest apart from a record one.
