@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/agntcy/dir/tests/e2e/shared/testdata"
@@ -73,11 +72,7 @@ var _ = ginkgo.Describe("Extractor enricher import", func() {
 				"--output-cids="+cidFile,
 			).ShouldEventuallySucceed(60 * time.Second)
 
-			cidData, err := os.ReadFile(cidFile)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-
-			cid = strings.TrimSpace(string(cidData))
-			gomega.Expect(cid).NotTo(gomega.BeEmpty(), "imported CID should not be empty")
+			cid = utils.ImportedCIDFromOutput(cidFile)
 		})
 
 		ginkgo.It("enriches the record with at least one skill and domain", func() {

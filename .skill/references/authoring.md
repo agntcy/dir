@@ -71,7 +71,7 @@ fix ERRORs before pushing.
 
 Useful flags: `--config <yaml>` (see config reference below), `--limit N`,
 `--filter key=value` (registry: `search`, `version`, `updated_since`),
-`--output-cids <file>`, `--force` (skip name+version dedup), `--debug`,
+`--output-cids <file>` (JSONL: `cid` plus `importStatus` of `imported` or `skipped`), `--force` (skip name+version dedup), `--debug`,
 `--sign` (+ `--key` / `--oidc-token`).
 
 ### Recommended workflow: dry-run → review → push

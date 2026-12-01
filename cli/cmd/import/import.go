@@ -4,10 +4,10 @@
 package importcmd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/agntcy/dir-importer/factory"
 	"github.com/agntcy/dir-importer/types"
@@ -111,14 +111,33 @@ func runImport(cmd *cobra.Command) error {
 
 	printSummary(cmd, result)
 
-	if opts.OutputCIDFile != "" && len(result.ImportedCIDs) > 0 {
-		content := strings.Join(result.ImportedCIDs, "\n") + "\n"
+	if err := writeOutputCIDs(opts.OutputCIDFile, result.Records); err != nil {
+		return err
+	}
 
-		if err := os.WriteFile(opts.OutputCIDFile, []byte(content), 0o600); err != nil { //nolint:mnd
-			return fmt.Errorf("failed to write CIDs to file: %w", err)
-		}
-
+	if opts.OutputCIDFile != "" && len(result.Records) > 0 {
 		presenter.Printf(cmd, "CIDs written to: %s\n", opts.OutputCIDFile)
+	}
+
+	return nil
+}
+
+// writeOutputCIDs writes imported and skipped records as JSONL.
+// Each line is {"cid":"...","importStatus":"imported"|"skipped"}.
+// An empty path or an empty record list leaves the filesystem unchanged.
+func writeOutputCIDs(path string, records []types.ImportRecord) error {
+	if path == "" || len(records) == 0 {
+		return nil
+	}
+
+	var buf bytes.Buffer
+	if err := types.WriteImportRecordsJSONL(&buf, records); err != nil {
+		return fmt.Errorf("failed to encode CIDs: %w", err)
+	}
+
+	// Owner-only: the file lists record CIDs for a later signing step.
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil { //nolint:mnd
+		return fmt.Errorf("failed to write CIDs to file: %w", err)
 	}
 
 	return nil

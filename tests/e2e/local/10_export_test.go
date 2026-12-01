@@ -234,11 +234,7 @@ var _ = ginkgo.Describe("Running dirctl end-to-end tests for the export command"
 
 			testEnv.CLI.Import("a2a", cardPath).WithArgs("--force", "--config="+writeStaticEnricherConfig(tempDir), "--output-cids="+cidFile).ShouldEventuallySucceed(60 * time.Second)
 
-			cidData, err := os.ReadFile(cidFile)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-
-			cid = strings.TrimSpace(string(cidData))
-			gomega.Expect(cid).NotTo(gomega.BeEmpty(), "imported CID should not be empty")
+			cid = utils.ImportedCIDFromOutput(cidFile)
 		})
 
 		ginkgo.It("should export the record as A2A AgentCard to stdout", func() {
@@ -318,11 +314,7 @@ var _ = ginkgo.Describe("Running dirctl end-to-end tests for the export command"
 
 			testEnv.CLI.Import("mcp", serverPath).WithArgs("--force", "--config="+writeStaticEnricherConfig(tempDir), "--output-cids="+cidFile).ShouldEventuallySucceed(60 * time.Second)
 
-			cidData, err := os.ReadFile(cidFile)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-
-			cid = strings.TrimSpace(string(cidData))
-			gomega.Expect(cid).NotTo(gomega.BeEmpty(), "imported CID should not be empty")
+			cid = utils.ImportedCIDFromOutput(cidFile)
 		})
 
 		ginkgo.It("should export the record as GitHub Copilot MCP config to stdout", func() {
@@ -405,11 +397,7 @@ var _ = ginkgo.Describe("Running dirctl end-to-end tests for the export command"
 
 			testEnv.CLI.Import("agent-skill", skillDir).WithArgs("--force", "--config="+writeStaticEnricherConfig(tempDir), "--output-cids="+cidFile).ShouldSucceed()
 
-			cidData, err := os.ReadFile(cidFile)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-
-			cid = strings.TrimSpace(string(cidData))
-			gomega.Expect(cid).NotTo(gomega.BeEmpty(), "imported CID should not be empty")
+			cid = utils.ImportedCIDFromOutput(cidFile)
 		})
 
 		ginkgo.It("should export the record as SKILL.md to stdout", func() {

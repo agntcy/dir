@@ -46,7 +46,7 @@ func init() {
 
 	// Signing flags
 	flags.BoolVar(&opts.Sign, "sign", false, "Sign records after pushing")
-	flags.StringVar(&opts.OutputCIDFile, "output-cids", "", "File to write imported CIDs (one per line, for deferred signing)")
+	flags.StringVar(&opts.OutputCIDFile, "output-cids", "", "Write import results as JSONL (cid and importStatus of imported or skipped) for deferred signing")
 	signcmd.AddSigningFlags(flags)
 
 	// Common flags

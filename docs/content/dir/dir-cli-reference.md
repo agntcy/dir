@@ -1179,7 +1179,7 @@ Fetch and import records from registries or local sources.
 | `--type` | - | Import kind (`mcp-registry`, `mcp`, `a2a`, `agent-skill`) | No | - |
 | `--url` | - | Registry base URL (required when `--type=mcp-registry`) | No | - |
 | `--file-path` | - | Path to local JSON file or skill directory | No | - |
-| `--output-cids` | - | Write imported CIDs to a file (one per line) | No | - |
+| `--output-cids` | - | Write import results as JSONL, one object per line with `cid` and `importStatus` (`imported` or `skipped`) | No | - |
 | `--filter` | - | Registry-specific filters (key=value, repeatable) | No | - |
 | `--limit` | - | Maximum records to import (0 = no limit) | No | 0 |
 | `--dry-run` | - | Preview without importing; transformed records are written to `--output-dir` (one JSON file per record) so they can be reviewed and re-imported later via `dirctl push` or `dirctl import` | No | false |

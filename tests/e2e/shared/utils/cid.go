@@ -4,14 +4,50 @@
 package utils
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 
+	"github.com/agntcy/dir-importer/types"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/onsi/gomega"
 )
+
+// ImportedCIDFromOutput reads a dirctl import --output-cids JSONL file and
+// returns the CID of the first record whose importStatus is "imported".
+func ImportedCIDFromOutput(path string) string {
+	data, err := os.ReadFile(path)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+
+	var cid string
+
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+
+		var row types.ImportRecord
+
+		gomega.Expect(json.Unmarshal(line, &row)).To(gomega.Succeed())
+
+		if row.ImportStatus == types.ImportStatusImported && row.CID != "" {
+			cid = row.CID
+
+			break
+		}
+	}
+
+	gomega.Expect(scanner.Err()).NotTo(gomega.HaveOccurred())
+	gomega.Expect(cid).NotTo(gomega.BeEmpty(), "imported CID should not be empty")
+
+	return cid
+}
 
 // ValidateCID validates that a string is a properly formatted CID.
 // Uses the ConvertCIDToDigest function to ensure the CID can be decoded successfully.

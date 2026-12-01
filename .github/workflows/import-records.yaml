@@ -317,10 +317,19 @@ jobs:
             exit 0
           fi
 
+          # --output-cids is JSONL ({cid, importStatus}). Sign only records
+          # imported in this run; skipped rows already exist in the directory.
+          IMPORTED=$(jq -r 'select(.importStatus == "imported") | .cid' "$CIDS_FILE")
+          if [ -z "$IMPORTED" ]; then
+            echo "No imported CIDs to sign"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           echo "skip=false" >> "$GITHUB_OUTPUT"
           {
             echo 'cids<<EOF'
-            cat "$CIDS_FILE"
+            printf '%s\n' "$IMPORTED"
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
@@ -539,10 +548,19 @@ jobs:
             exit 0
           fi
 
+          # --output-cids is JSONL ({cid, importStatus}). Sign only records
+          # imported in this run; skipped rows already exist in the directory.
+          IMPORTED=$(jq -r 'select(.importStatus == "imported") | .cid' "$CIDS_FILE")
+          if [ -z "$IMPORTED" ]; then
+            echo "No imported CIDs to sign"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           echo "skip=false" >> "$GITHUB_OUTPUT"
           {
             echo 'cids<<EOF'
-            cat "$CIDS_FILE"
+            printf '%s\n' "$IMPORTED"
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
