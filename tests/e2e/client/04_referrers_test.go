@@ -373,9 +373,7 @@ var _ = ginkgo.Describe("Referrers E2E Tests", ginkgo.Label("referrers"), ginkgo
 		ginkgo.Entry(
 			"empty",
 			&storev1.PushReferrerRequest{},
-			getPushReferrerError("validation errors:\n"+
-				" - record_ref: value is required\n"+
-				" - type: value is required"),
+			getPushReferrerError("validation errors: record_ref: value is required; type: value is required"),
 		),
 		ginkgo.Entry(
 			"record_ref: nil",

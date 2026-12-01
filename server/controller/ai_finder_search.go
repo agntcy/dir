@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
@@ -13,6 +14,7 @@ import (
 	databaseutils "github.com/agntcy/dir/server/database/utils"
 	"github.com/agntcy/dir/server/types"
 	"github.com/agntcy/dir/utils/extractor"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/nlsearch"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -92,7 +94,7 @@ func (c *aiFinderController) SearchAgents(ctx context.Context, req *catalogv1.Se
 	// logs so a partly-empty ranking is explainable.
 	for _, hit := range ranked.PerSignal {
 		if hit.Err != nil {
-			aiFinderLogger.Warn("search signal failed", "signal_type", hit.Signal.Type.String(), "error", hit.Err)
+			aiFinderLogger.Warn("search signal failed", slog.String("signal_type", hit.Signal.Type.String()), grpcerr.Attr(hit.Err))
 		}
 	}
 

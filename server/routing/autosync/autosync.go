@@ -15,6 +15,7 @@ package autosync
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/agntcy/dir/server/routing/internal/p2p"
 	"github.com/agntcy/dir/server/routing/rpc"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/peerstore"
@@ -252,7 +254,7 @@ func (m *Manager) process(parentCtx context.Context, j job) {
 
 	record, err := m.pullRecord(ctx, peerID, j.ref, j.peer.Addrs)
 	if err != nil {
-		logger.Error("Autosync failed to pull record", "cid", cid, "peer", peerID, "error", err)
+		logger.Error("Autosync failed to pull record", slog.String("cid", cid), slog.Any("peer", peerID), grpcerr.Attr(err))
 
 		return
 	}
@@ -285,7 +287,7 @@ func (m *Manager) process(parentCtx context.Context, j job) {
 	}
 
 	if _, err := m.ingestor.ImportRecord(ctx, record); err != nil {
-		logger.Error("Autosync failed to ingest record", "cid", cid, "peer", peerID, "error", err)
+		logger.Error("Autosync failed to ingest record", slog.String("cid", cid), slog.Any("peer", peerID), grpcerr.Attr(err))
 
 		return
 	}
@@ -385,7 +387,8 @@ func computeBackoff(attempt int) time.Duration {
 func (m *Manager) syncReferrers(ctx context.Context, peerID peer.ID, recordRef *corev1.RecordRef) {
 	descriptors, err := m.transport.ListReferrers(ctx, peerID, recordRef)
 	if err != nil {
-		logger.Warn("Autosync failed to list referrers", "cid", recordRef.GetCid(), "peer", peerID, "error", err)
+		logger.Warn("Autosync failed to list referrers",
+			slog.String("cid", recordRef.GetCid()), slog.Any("peer", peerID), grpcerr.Attr(err))
 
 		return
 	}
@@ -415,7 +418,7 @@ func (m *Manager) syncReferrers(ctx context.Context, peerID peer.ID, recordRef *
 
 		if _, err := m.ingestor.ImportReferrer(ctx, recordRef.GetCid(), referrer); err != nil {
 			logger.Warn("Autosync failed to ingest referrer",
-				"cid", recordRef.GetCid(), "peer", peerID, "referrer_cid", desc.Cid, "error", err)
+				slog.String("cid", recordRef.GetCid()), slog.Any("peer", peerID), slog.String("referrer_cid", desc.Cid), grpcerr.Attr(err))
 
 			continue
 		}

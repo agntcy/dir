@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"path"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/agntcy/dir/server/routing/internal/p2p"
 	"github.com/agntcy/dir/server/routing/pubsub"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"github.com/ipfs/go-datastore"
 	"github.com/ipfs/go-datastore/query"
@@ -183,7 +185,7 @@ func (c *CleanupManager) republishLocalProviders(ctx context.Context) {
 
 		_, err := c.storeAPI.Lookup(ctx, ref)
 		if err != nil {
-			cleanupLogger.Warn("Record no longer exists in storage, marking as orphaned", "cid", cidStr, "error", err)
+			cleanupLogger.Warn("Record no longer exists in storage, marking as orphaned", slog.String("cid", cidStr), grpcerr.Attr(err))
 			orphanedCIDs = append(orphanedCIDs, cidStr)
 			errorCount++
 

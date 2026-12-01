@@ -6,9 +6,11 @@ package recordevents
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 )
 
@@ -41,7 +43,7 @@ func Watch(ctx context.Context, source Source, cfg Config, wake func()) {
 		}
 
 		if errors.Is(err, ErrUnavailable) {
-			logger.Warn("Record events are unavailable; records are found at the tasks' intervals", "error", err)
+			logger.Warn("Record events are unavailable; records are found at the tasks' intervals", grpcerr.Attr(err))
 
 			return
 		}
@@ -51,9 +53,9 @@ func Watch(ctx context.Context, source Source, cfg Config, wake func()) {
 		}
 
 		if reported {
-			logger.Debug("Record events ended again; listening again", "error", err, "after", delay)
+			logger.Debug("Record events ended again; listening again", grpcerr.Attr(err), slog.Duration("after", delay))
 		} else {
-			logger.Warn("Record events ended; listening again", "error", err, "after", delay)
+			logger.Warn("Record events ended; listening again", grpcerr.Attr(err), slog.Duration("after", delay))
 
 			reported = true
 		}

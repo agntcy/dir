@@ -12,6 +12,7 @@ import (
 
 	storev1 "github.com/agntcy/dir/api/store/v1"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -86,7 +87,7 @@ func (c *syncCtlr) ListSyncs(req *storev1.ListSyncsRequest, srv storev1.SyncServ
 			RemoteRegistryUrl:  sync.GetRemoteRegistryURL(),
 			RepositoryName:     sync.GetRepositoryName(),
 		}); err != nil {
-			return fmt.Errorf("failed to send sync object: %w", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send sync object")
 		}
 	}
 

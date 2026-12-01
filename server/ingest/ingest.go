@@ -18,9 +18,9 @@ import (
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	securityv1 "github.com/agntcy/dir/api/security/v1"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 var logger = logging.Logger("ingest")
@@ -60,9 +60,9 @@ func (i *ingestor) ImportRecord(ctx context.Context, record *corev1.Record) (*co
 	// Push the record to the content store (source of truth).
 	pushedRef, err := i.store.Push(ctx, record)
 	if err != nil {
-		logger.Error("Failed to push record to store", "error", err)
-
-		return nil, status.Errorf(codes.Internal, "failed to push record to store: %v", err)
+		// Callers log it: the store controller through the gRPC interceptor,
+		// autosync on its own.
+		return nil, grpcerr.Wrap(err, codes.Internal, "failed to push record to store")
 	}
 
 	logger.Info("Record pushed to store successfully", "cid", pushedRef.GetCid())
@@ -94,7 +94,7 @@ func (i *ingestor) ImportReferrer(ctx context.Context, recordCID string, referre
 
 	referrerRef, err := refStore.PushReferrer(ctx, recordCID, referrer)
 	if err != nil {
-		return nil, fmt.Errorf("failed to push referrer for record %s: %w", recordCID, err)
+		return nil, grpcerr.Wrap(err, codes.Internal, "failed to push referrer for record "+recordCID)
 	}
 
 	i.applyReferrerDBEffects(recordCID, referrer)

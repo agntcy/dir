@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	validators "github.com/agntcy/dir/server/routing/validators"
 	"github.com/agntcy/dir/server/types"
 	"github.com/agntcy/dir/utils/conv"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"github.com/ipfs/go-cid"
 	"github.com/ipfs/go-datastore"
@@ -764,9 +766,9 @@ func (r *routeRemote) handleCIDProviderNotification(ctx context.Context, notif *
 	record, err := r.service.Pull(ctx, notif.Peer.ID, notif.Ref)
 	if err != nil {
 		remoteLogger.Error("Failed to pull remote content for label caching",
-			"cid", notif.Ref.GetCid(),
-			"peer", peerIDStr,
-			"error", err)
+			slog.String("cid", notif.Ref.GetCid()),
+			slog.String("peer", peerIDStr),
+			grpcerr.Attr(err))
 
 		return
 	}

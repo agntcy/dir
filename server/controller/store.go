@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 
 	"buf.build/go/protovalidate"
 	corev1 "github.com/agntcy/dir/api/core/v1"
@@ -17,6 +18,7 @@ import (
 	"github.com/agntcy/dir/server/policy"
 	policyconfig "github.com/agntcy/dir/server/policy/config"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -62,7 +64,7 @@ func (s storeCtrl) Push(stream storev1.StoreService_PushServer) error {
 		}
 
 		if err != nil {
-			return status.Errorf(codes.Internal, "failed to receive record: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to receive record")
 		}
 
 		isValid, validationErrors, err := s.policyRegistry.Decide(ctx, policyconfig.OpPush, record)
@@ -90,7 +92,7 @@ func (s storeCtrl) Push(stream storev1.StoreService_PushServer) error {
 
 		// Send the RecordRef back via stream
 		if err := stream.Send(pushedRef); err != nil {
-			return status.Errorf(codes.Internal, "failed to send record reference: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send record reference")
 		}
 	}
 }
@@ -108,7 +110,7 @@ func (s storeCtrl) Pull(stream storev1.StoreService_PullServer) error {
 		}
 
 		if err != nil {
-			return status.Errorf(codes.Internal, "failed to receive record reference: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to receive record reference")
 		}
 
 		storeLogger.Debug("Pull request received", "cid", recordRef.GetCid())
@@ -126,7 +128,7 @@ func (s storeCtrl) Pull(stream storev1.StoreService_PullServer) error {
 
 		// Send Record back via stream
 		if err := stream.Send(record); err != nil {
-			return status.Errorf(codes.Internal, "failed to send record: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send record")
 		}
 	}
 }
@@ -144,7 +146,7 @@ func (s storeCtrl) Lookup(stream storev1.StoreService_LookupServer) error {
 		}
 
 		if err != nil {
-			return status.Errorf(codes.Internal, "failed to receive record reference: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to receive record reference")
 		}
 
 		storeLogger.Debug("Lookup request received", "cid", recordRef.GetCid())
@@ -164,9 +166,7 @@ func (s storeCtrl) Lookup(stream storev1.StoreService_LookupServer) error {
 		}
 
 		if err != nil {
-			st := status.Convert(err)
-
-			return status.Errorf(st.Code(), "failed to lookup record: %s", st.Message())
+			return grpcerr.Wrap(err, codes.Internal, "failed to lookup record")
 		}
 
 		storeLogger.Debug("Record metadata retrieved successfully", "cid", recordRef.GetCid())
@@ -178,7 +178,7 @@ func (s storeCtrl) Lookup(stream storev1.StoreService_LookupServer) error {
 
 		// Send RecordMeta back via stream
 		if err := stream.Send(recordMeta); err != nil {
-			return status.Errorf(codes.Internal, "failed to send record metadata: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send record metadata")
 		}
 	}
 }
@@ -193,14 +193,14 @@ func (s storeCtrl) Delete(stream storev1.StoreService_DeleteServer) error {
 			storeLogger.Debug("Delete stream completed")
 
 			if err := stream.SendAndClose(&emptypb.Empty{}); err != nil {
-				return status.Errorf(codes.Internal, "failed to send response: %v", err)
+				return grpcerr.Wrap(err, codes.Internal, "failed to send response")
 			}
 
 			return nil
 		}
 
 		if err != nil {
-			return status.Errorf(codes.Internal, "failed to receive record reference: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to receive record reference")
 		}
 
 		storeLogger.Debug("Delete request received", "cid", recordRef.GetCid())
@@ -213,9 +213,7 @@ func (s storeCtrl) Delete(stream storev1.StoreService_DeleteServer) error {
 		// Delete record from store
 		err = s.store.Delete(stream.Context(), recordRef)
 		if err != nil && status.Code(err) != codes.NotFound {
-			st := status.Convert(err)
-
-			return status.Errorf(st.Code(), "failed to delete record: %s", st.Message())
+			return grpcerr.Wrap(err, codes.Internal, "failed to delete record")
 		}
 
 		// Clean up search database (secondary operation - don't fail on errors)
@@ -243,11 +241,11 @@ func (s storeCtrl) PushReferrer(stream storev1.StoreService_PushReferrerServer) 
 		}
 
 		if err != nil {
-			return status.Errorf(codes.Internal, "failed to receive push referrer request: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to receive push referrer request")
 		}
 
 		if err = protovalidate.Validate(request); err != nil {
-			return status.Errorf(codes.InvalidArgument, "%v", err)
+			return invalidRequest(err)
 		}
 
 		// Validate the record reference
@@ -259,7 +257,7 @@ func (s storeCtrl) PushReferrer(stream storev1.StoreService_PushReferrerServer) 
 		response := s.pushReferrer(stream.Context(), request)
 
 		if err := stream.Send(response); err != nil {
-			return status.Errorf(codes.Internal, "failed to send push referrer response: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send push referrer response")
 		}
 	}
 }
@@ -280,7 +278,12 @@ func (s storeCtrl) pushReferrer(ctx context.Context, request *storev1.PushReferr
 	// Delegate to the shared ingestion path (content store + referrer DB effects).
 	referrerRef, err := s.ingestor.ImportReferrer(ctx, recordCID, &referrer)
 	if err != nil {
-		errMsg := err.Error()
+		// The call itself succeeds and reports the failure in the response,
+		// so the interceptor does not log it: log it here.
+		storeLogger.Warn("Failed to push referrer",
+			slog.String("cid", recordCID), slog.String("type", request.GetType()), grpcerr.Attr(err))
+
+		errMsg := grpcerr.Message(err)
 
 		return &storev1.PushReferrerResponse{
 			Success:      false,
@@ -308,11 +311,11 @@ func (s storeCtrl) PullReferrer(stream storev1.StoreService_PullReferrerServer) 
 		}
 
 		if err != nil {
-			return status.Errorf(codes.Internal, "failed to receive pull referrer request: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to receive pull referrer request")
 		}
 
 		if err = protovalidate.Validate(request); err != nil {
-			return status.Errorf(codes.InvalidArgument, "%v", err)
+			return invalidRequest(err)
 		}
 
 		recordCID := request.GetRecordRef().GetCid()
@@ -343,7 +346,7 @@ func (s storeCtrl) PullReferrer(stream storev1.StoreService_PullReferrerServer) 
 			}
 
 			if err := stream.Send(response); err != nil {
-				return status.Errorf(codes.Internal, "failed to send referrer response: %v", err)
+				return grpcerr.Wrap(err, codes.Internal, "failed to send referrer response")
 			}
 
 			storeLogger.Debug("Referrer streamed successfully", "cid", recordCID, "type", referrerType)
@@ -354,7 +357,8 @@ func (s storeCtrl) PullReferrer(stream storev1.StoreService_PullReferrerServer) 
 		// Walk referrers of the specified type
 		err = refStore.WalkReferrers(stream.Context(), recordCID, referrerType, walkFn)
 		if err != nil {
-			storeLogger.Error("Failed to walk referrers by type for record", "error", err, "cid", recordCID, "type", referrerType)
+			storeLogger.Error("Failed to walk referrers by type for record",
+				slog.String("cid", recordCID), slog.String("type", referrerType), grpcerr.Attr(err))
 
 			return stream.Send(&storev1.PullReferrerResponse{})
 		}
@@ -387,9 +391,7 @@ func (s storeCtrl) pullRecordFromStore(ctx context.Context, recordRef *corev1.Re
 	}
 
 	if err != nil {
-		st := status.Convert(err)
-
-		return nil, status.Errorf(st.Code(), "failed to pull record: %s", st.Message())
+		return nil, grpcerr.Wrap(err, codes.Internal, "failed to pull record")
 	}
 
 	storeLogger.Debug("Record pulled successfully", "cid", recordRef.GetCid())
@@ -437,11 +439,11 @@ func (s storeCtrl) DeleteReferrer(stream storev1.StoreService_DeleteReferrerServ
 		}
 
 		if err != nil {
-			return status.Errorf(codes.Internal, "failed to receive delete referrer request: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to receive delete referrer request")
 		}
 
 		if err = protovalidate.Validate(request); err != nil {
-			return status.Errorf(codes.InvalidArgument, "%v", err)
+			return invalidRequest(err)
 		}
 
 		recordCID := request.GetRecord().GetCid()
@@ -461,7 +463,7 @@ func (s storeCtrl) DeleteReferrer(stream storev1.StoreService_DeleteReferrerServ
 
 		response := storev1.DeleteReferrerResponse{ReferrerRefs: result}
 		if err := stream.Send(&response); err != nil {
-			return status.Errorf(codes.Internal, "failed to send record reference: %v", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send record reference")
 		}
 	}
 }

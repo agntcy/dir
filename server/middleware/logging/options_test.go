@@ -261,7 +261,8 @@ func TestDefaultOptions(t *testing.T) {
 	// 1. LogOnEvents (StartCall, FinishCall)
 	// 2. FieldsFromContextAndCallMeta
 	// 3. Levels
-	const expectedOptions = 3
+	// 4. ErrorFields
+	const expectedOptions = 4
 	if len(opts) != expectedOptions {
 		t.Errorf("DefaultOptions() returned %d options, want %d", len(opts), expectedOptions)
 	}
@@ -282,7 +283,8 @@ func TestVerboseOptions(t *testing.T) {
 	// 1. LogOnEvents (StartCall, FinishCall, PayloadReceived, PayloadSent)
 	// 2. FieldsFromContextAndCallMeta
 	// 3. Levels
-	const expectedOptions = 3
+	// 4. ErrorFields
+	const expectedOptions = 4
 	if len(opts) != expectedOptions {
 		t.Errorf("VerboseOptions() returned %d options, want %d", len(opts), expectedOptions)
 	}
@@ -369,8 +371,8 @@ func TestVerboseOptionsDoesNotFilterHealthChecks(t *testing.T) {
 	// VerboseOptions should NOT filter health checks (returns fields, not nil)
 	// This is different from DefaultOptions which filters them
 	opts := VerboseOptions()
-	if len(opts) != 3 {
-		t.Errorf("VerboseOptions() returned %d options, want 3", len(opts))
+	if len(opts) != 4 {
+		t.Errorf("VerboseOptions() returned %d options, want 4", len(opts))
 	}
 
 	// Verify that it's configured for verbose logging (4 events vs 2 in default)

@@ -9,6 +9,7 @@ import (
 
 	routingv1 "github.com/agntcy/dir/api/routing/v1"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -89,7 +90,7 @@ func (c *publicationCtlr) ListPublications(req *routingv1.ListPublicationsReques
 			CreatedTime:    publication.GetCreatedTime(),
 			LastUpdateTime: publication.GetLastUpdateTime(),
 		}); err != nil {
-			return fmt.Errorf("failed to send publication object: %w", err)
+			return grpcerr.Wrap(err, codes.Internal, "failed to send publication object")
 		}
 	}
 
