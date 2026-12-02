@@ -12,11 +12,8 @@ package ingest
 import (
 	"context"
 	"fmt"
-	"strings"
-	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
-	securityv1 "github.com/agntcy/dir/api/security/v1"
 	"github.com/agntcy/dir/server/types"
 	"github.com/agntcy/dir/utils/grpcerr"
 	"github.com/agntcy/dir/utils/logging"
@@ -39,8 +36,9 @@ type Ingestor interface {
 	// ImportReferrer pushes a referrer to the content store and applies the
 	// referrer-derived database side-effects for its type:
 	//   - Signature  -> mark the record signed + invalidate cached verifications
-	//   - PublicKey   -> invalidate cached verifications
-	//   - ScanReport  -> upsert the scan report summary row
+	//   - PublicKey  -> invalidate cached verifications
+	// Remote ScanReport referrers are stored as content only and never written to
+	// the scan_reports table, so scan verdicts always come from local scanners.
 	// Database side-effects are logged but not fatal (the referrer is already
 	// stored), matching the store controller.
 	ImportReferrer(ctx context.Context, recordCID string, referrer *corev1.RecordReferrer) (*corev1.ReferrerRef, error)
@@ -129,66 +127,4 @@ func (i *ingestor) applyReferrerDBEffects(recordCID string, referrer *corev1.Rec
 			logger.Debug("Signature verification cache invalidated for record", "cid", recordCID)
 		}
 	}
-
-	// When a ScanReport referrer is pushed, upsert the scan_reports summary row
-	// so the SCANNED and SCAN_SEVERITY search filters reflect the latest result
-	// immediately.
-	if referrerType == corev1.ScanReportReferrerType {
-		report := &securityv1.ScanReport{}
-		if err := report.UnmarshalReferrer(&corev1.RecordReferrer{
-			Type: referrerType,
-			Data: referrer.GetData(),
-		}); err != nil {
-			logger.Warn("Failed to unmarshal scan report referrer for DB indexing", "error", err, "cid", recordCID)
-
-			return
-		}
-
-		if err := i.db.UpsertScanReport(&scanReportRow{
-			recordCID:   recordCID,
-			scannerType: scannerTypeShortName(report.GetScannerType()),
-			isSafe:      report.GetIsSafe(),
-			maxSeverity: report.GetMaxSeverity().ShortName(),
-			// A referrer arrives with the record. This node did not run the
-			// scanner, so the row is the publisher's assertion.
-			source:       types.ScanSourceImported,
-			findingCount: len(report.GetFindings()),
-		}, types.DefaultScanSchedule()); err != nil {
-			logger.Warn("Failed to upsert scan report summary", "error", err, "cid", recordCID)
-		}
-	}
-}
-
-// scanReportRow adapts inline scan report data to types.ScanReportObject for DB upsert.
-type scanReportRow struct {
-	recordCID    string
-	scannerType  string
-	isSafe       bool
-	maxSeverity  string
-	source       string
-	findingCount int
-}
-
-func (r *scanReportRow) GetRecordCID() string    { return r.recordCID }
-func (r *scanReportRow) GetScannerType() string  { return r.scannerType }
-func (r *scanReportRow) GetIsSafe() bool         { return r.isSafe }
-func (r *scanReportRow) GetMaxSeverity() string  { return r.maxSeverity }
-func (r *scanReportRow) GetUpdatedAt() time.Time { return time.Time{} }
-
-// A pushed referrer only ever carries a verdict: the scan report proto has no
-// failure fields, since failures are node-local and must not travel to peers.
-func (r *scanReportRow) GetStatus() string        { return types.ScanStatusCompleted }
-func (r *scanReportRow) GetFailureReason() string { return "" }
-func (r *scanReportRow) GetFailureDetail() string { return "" }
-func (r *scanReportRow) GetSource() string        { return r.source }
-func (r *scanReportRow) GetFindingCount() int     { return r.findingCount }
-
-// scannerTypeShortName strips the "SCANNER_TYPE_" proto prefix to get the DB column value (e.g. "MCP").
-func scannerTypeShortName(t securityv1.ScannerType) string {
-	name := t.String()
-	if after, ok := strings.CutPrefix(name, "SCANNER_TYPE_"); ok {
-		return after
-	}
-
-	return name
 }

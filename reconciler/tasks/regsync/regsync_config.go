@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	corev1 "github.com/agntcy/dir/api/core/v1"
 	"gopkg.in/yaml.v3"
 )
 
@@ -59,6 +60,15 @@ type SyncDefaults struct {
 
 	// RateLimit controls rate limiting.
 	RateLimit *RateLimit `yaml:"rateLimit,omitempty"`
+
+	// ReferrerFilters restricts which referrers are copied by default.
+	ReferrerFilters []ReferrerFilter `yaml:"referrerFilters,omitempty"`
+}
+
+// ReferrerFilter restricts which referrers regsync copies.
+type ReferrerFilter struct {
+	// Annotations matches manifest annotations on referrer manifests.
+	Annotations map[string]string `yaml:"annotations,omitempty"`
 }
 
 // RateLimit controls request rate limiting.
@@ -107,9 +117,23 @@ func NewRegsyncConfig() *RegsyncConfig {
 				Min:   "100ms",
 				Retry: "1s",
 			},
+			ReferrerFilters: defaultReferrerFilters(),
 		},
 		Sync: []SyncEntry{},
 	}
+}
+
+func defaultReferrerFilters() []ReferrerFilter {
+	filters := make([]ReferrerFilter, 0, len(corev1.VerifiableReferrerTypes))
+	for _, referrerType := range corev1.VerifiableReferrerTypes {
+		filters = append(filters, ReferrerFilter{
+			Annotations: map[string]string{
+				corev1.ReferrerTypeAnnotationKey: referrerType,
+			},
+		})
+	}
+
+	return filters
 }
 
 // AddCredential adds or updates a credential for a registry.

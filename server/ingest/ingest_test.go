@@ -221,14 +221,8 @@ func TestImportReferrer_ScanReport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, db.setSignedCalls)
 	assert.Equal(t, 0, db.invalidateCalls)
-	require.Equal(t, 1, db.upsertCalls)
-	require.NotNil(t, db.upsertReport)
-	assert.Equal(t, "record-cid", db.upsertReport.GetRecordCID())
-	assert.Equal(t, "MCP", db.upsertReport.GetScannerType())
-	assert.Equal(t, "HIGH", db.upsertReport.GetMaxSeverity())
-	assert.True(t, db.upsertReport.GetIsSafe())
-	assert.Equal(t, types.ScanSourceImported, db.upsertReport.GetSource())
-	assert.Equal(t, 2, db.upsertReport.GetFindingCount())
+	assert.Equal(t, 0, db.upsertCalls, "remote scan report referrer must not write a scan_reports row")
+	assert.Nil(t, db.upsertReport)
 }
 
 func TestImportReferrer_UnsupportedStore(t *testing.T) {

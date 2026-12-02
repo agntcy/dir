@@ -314,6 +314,54 @@ func TestProcess_DisallowedReferrerTypeSkipped(t *testing.T) {
 	assert.Equal(t, 0, ing.importReferrerCalls)
 }
 
+func TestProcess_ScanReportReferrerSkipped(t *testing.T) {
+	trusted := randomPeerID(t)
+	rec := testRecord(t)
+	cid := rec.GetCid()
+	ing := &fakeIngestor{}
+
+	tr := &fakeTransport{
+		pullRecord:  rec,
+		descriptors: []rpc.ReferrerDescriptor{{Cid: "scan1", Type: corev1.ScanReportReferrerType}},
+	}
+
+	m := newTestManager(map[peer.ID]struct{}{trusted: {}}, tr, ing, &fakeStore{}, true)
+	m.process(t.Context(), job{ref: &corev1.RecordRef{Cid: cid}, peer: peer.AddrInfo{ID: trusted}})
+
+	assert.Equal(t, 1, ing.importRecordCalls, "record still ingested")
+	assert.Equal(t, 0, tr.pullReferrerCalls, "scan report referrer must not be pulled")
+	assert.Equal(t, 0, ing.importReferrerCalls)
+}
+
+func TestProcess_ClaimReferrersAllowed(t *testing.T) {
+	for _, refType := range []string{corev1.IdentityClaimReferrerType, corev1.OwnershipClaimReferrerType} {
+		t.Run(refType, func(t *testing.T) {
+			trusted := randomPeerID(t)
+			rec := testRecord(t)
+			cid := rec.GetCid()
+			ing := &fakeIngestor{}
+
+			tr := &fakeTransport{
+				pullRecord:  rec,
+				descriptors: []rpc.ReferrerDescriptor{{Cid: "claim1", Type: refType}},
+				referrers: map[string]*corev1.RecordReferrer{
+					"claim1": {
+						Type:        refType,
+						RecordRef:   &corev1.RecordRef{Cid: cid},
+						ReferrerRef: &corev1.ReferrerRef{Cid: "claim1"},
+					},
+				},
+			}
+
+			m := newTestManager(map[peer.ID]struct{}{trusted: {}}, tr, ing, &fakeStore{}, true)
+			m.process(t.Context(), job{ref: &corev1.RecordRef{Cid: cid}, peer: peer.AddrInfo{ID: trusted}})
+
+			assert.Equal(t, 1, tr.pullReferrerCalls)
+			assert.Equal(t, 1, ing.importReferrerCalls)
+		})
+	}
+}
+
 func TestProcess_ReferrerBelongsToOtherRecordRejected(t *testing.T) {
 	trusted := randomPeerID(t)
 	rec := testRecord(t)

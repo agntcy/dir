@@ -69,11 +69,14 @@ const (
 
 // allowedReferrerTypes is the deny-by-default set of referrer types the autosync
 // worker will pull and ingest from a peer. Anything else is rejected.
-var allowedReferrerTypes = map[string]struct{}{
-	corev1.SignatureReferrerType:  {},
-	corev1.PublicKeyReferrerType:  {},
-	corev1.ScanReportReferrerType: {},
-}
+var allowedReferrerTypes = func() map[string]struct{} {
+	allowed := make(map[string]struct{}, len(corev1.VerifiableReferrerTypes))
+	for _, t := range corev1.VerifiableReferrerTypes {
+		allowed[t] = struct{}{}
+	}
+
+	return allowed
+}()
 
 // job is a unit of work: pull+ingest the announced record from a peer.
 type job struct {
