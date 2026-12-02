@@ -14,8 +14,8 @@ replace (
 
 require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261127081811-0c14deca96eb.2
-	github.com/Agent-Card/ai-catalog-go v0.3.0
-	github.com/agntcy/dir-importer v1.5.7-0.20261202104509-f79f7c75bf09
+	github.com/Agent-Card/ai-catalog-go v0.9.0
+	github.com/agntcy/dir-importer v1.5.7-0.20261202172459-c604d0ed41d6
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/cli v1.9.2
 	github.com/agntcy/dir/client v1.9.2
