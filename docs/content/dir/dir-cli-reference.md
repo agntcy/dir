@@ -1848,7 +1848,7 @@ dirctl search --name "cisco.com/*" --safe
 dirctl search --safe --scan-severity MEDIUM
 ```
 
-A record appears in `--safe` results only when at least one scanner has run and no scanner has reported `is_safe=false`. Records where all scanners were skipped (no source repo, no skill bundle, no A2A AgentCard) are not included.
+A record appears in `--safe` results only when at least one scanner has run and no scanner has reported `is_safe=false`. Records where all scanners were skipped (no source repo, no MCP server card, no skill bundle, no A2A AgentCard) are not included.
 
 ### `dirctl sign <cid> [flags]`
 
