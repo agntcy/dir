@@ -39,11 +39,15 @@ const DefaultMaxEndpointsPerRecord = 8
 // record data, so the list is capped and each URL is validated before it
 // reaches mcp-scanner.
 //
+// extra are endpoint URLs taken from MCP Server Cards in an AI Catalog. They
+// join the record's own connections and share the same cap, with the record's
+// connections first so a long catalog cannot crowd them out.
+//
 // This phase never returns an error: an unreachable endpoint, an auth failure,
 // or a rejected URL is recorded as a skipped sub-scan with a warning logged,
 // so one bad endpoint never blocks the others or the source scan.
-func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) *ScanResult {
-	endpoints := extractEndpoints(record)
+func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record, extra ...string) *ScanResult {
+	endpoints := uniqueStrings(append(extractEndpoints(record), extra...))
 	if len(endpoints) == 0 {
 		return &ScanResult{
 			Skipped:       true,
@@ -52,10 +56,7 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 		}
 	}
 
-	maxEndpoints := r.cfg.MaxEndpointsPerRecord
-	if maxEndpoints <= 0 {
-		maxEndpoints = DefaultMaxEndpointsPerRecord
-	}
+	maxEndpoints := r.maxTargets()
 
 	var notices []string
 

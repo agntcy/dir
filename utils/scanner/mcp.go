@@ -60,7 +60,10 @@ type MCPConfig struct {
 
 // MCPRunner invokes mcp-scanner against an MCP server in two phases: it clones
 // and scans the source repository, then scans any live endpoints the record
-// declares, and merges the findings.
+// declares, and merges the findings. An integration/ai_catalog module contributes
+// the same two inputs from each MCP Server Card it carries: repository for the
+// source phase, remotes for the endpoint phase. A card the catalog only links
+// is fetched before those fields can be read.
 //
 // The two phases fail differently on purpose. The source scan fails hard when
 // the scanner cannot run, because that is a scan we cannot vouch for, though
@@ -88,8 +91,16 @@ func (r *MCPRunner) Name() string { return "mcp" }
 // the source repository is cloned and scanned, then any live endpoints the
 // record declares are scanned. Either phase may skip without the other doing
 // so, and a record with only one of the two still produces a usable result.
+//
+// Server cards inside an AI Catalog module are additional sources of
+// repositories and endpoints. DisableEndpointScan still suppresses every live
+// MCP connection, including ones named by a catalog; it does not suppress
+// fetching a linked card, because the source phase needs the repository URL
+// that card carries.
 func (r *MCPRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, error) {
-	sourceResult, err := r.runSourceScan(ctx, record)
+	fromCatalog := r.catalogTargets(ctx, record)
+
+	sourceResult, err := r.runSourceScan(ctx, record, fromCatalog.sources)
 	if err != nil {
 		// Hard failure: the scanner could not run, so we cannot vouch for the
 		// record. Returning the error discards any endpoint findings, which is
@@ -98,20 +109,42 @@ func (r *MCPRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult
 		return nil, err
 	}
 
-	if r.cfg.DisableEndpointScan {
-		return sourceResult, nil
+	results := []*ScanResult{sourceResult}
+	results = append(results, fromCatalog.problems...)
+
+	if !r.cfg.DisableEndpointScan {
+		results = append(results, r.runEndpointScan(ctx, record, fromCatalog.endpoints...))
 	}
 
-	endpointResult := r.runEndpointScan(ctx, record)
+	merged := merge(results)
+	merged.Notices = append(merged.Notices, fromCatalog.notices...)
 
-	return merge([]*ScanResult{sourceResult, endpointResult}), nil
+	return merged, nil
 }
 
-// runSourceScan clones the record's source repository and runs the
-// source-code analyzers over it.
-func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*ScanResult, error) {
-	repoURL, subfolder := extractSourceInfo(record)
-	if repoURL == "" {
+// maxTargets is the per-record cap shared by endpoint dials, source clones,
+// and catalog document fetches. Zero config means the default.
+func (r *MCPRunner) maxTargets() int {
+	if r.cfg.MaxEndpointsPerRecord <= 0 {
+		return DefaultMaxEndpointsPerRecord
+	}
+
+	return r.cfg.MaxEndpointsPerRecord
+}
+
+// runSourceScan clones each source repository and runs the source-code
+// analyzers over it. extra are repositories named by MCP Server Cards; the
+// record's own source_code locator is always first so it keeps its place
+// under the cap.
+func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record, extra []sourceTarget) (*ScanResult, error) {
+	var targets []sourceTarget
+
+	if repoURL, subfolder := extractSourceInfo(record); repoURL != "" {
+		targets = append(targets, sourceTarget{repoURL: repoURL, subfolder: subfolder})
+	}
+
+	targets = dedupeSources(append(targets, extra...))
+	if len(targets) == 0 {
 		return &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no source-code locator found",
@@ -131,6 +164,71 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 		}, nil
 	}
 
+	maxSources := r.maxTargets()
+
+	var notices []string
+
+	if len(targets) > maxSources {
+		mcpLogger.Warn("record declares more MCP source repositories than the per-record cap, truncating",
+			"declared", len(targets), "cap", maxSources)
+
+		notices = append(notices, fmt.Sprintf("record declares %d source repositories, scanned the first %d",
+			len(targets), maxSources))
+
+		targets = targets[:maxSources]
+	}
+
+	results := make([]*ScanResult, 0, len(targets))
+
+	for _, target := range targets {
+		result, err := r.scanOneSource(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+
+		results = append(results, result)
+	}
+
+	merged := merge(results)
+	merged.Notices = append(merged.Notices, notices...)
+
+	return merged, nil
+}
+
+// scanOneSource clones one repository and runs the behavioral analyzer on it.
+// A remote target is a repository URL taken from a published Server Card, so
+// it is rejected unless it is an allowed HTTP URL whose name does not resolve
+// to a reserved address. The record's own source_code locator is not remote:
+// published records already use that field, including locators that are local
+// paths in tests.
+func (r *MCPRunner) scanOneSource(ctx context.Context, target sourceTarget) (*ScanResult, error) {
+	if target.remote {
+		if err := catalogURLAllowed(target.repoURL, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport); err != nil {
+			mcpLogger.Warn("rejected MCP repository URL, skipping", "url", redactURL(target.repoURL), "error", err)
+
+			return &ScanResult{
+				Skipped:       true,
+				SkippedReason: fmt.Sprintf("repository %s: %s", redactURL(target.repoURL), err),
+				FailureReason: FailureSourceUnreachable,
+			}, nil
+		}
+
+		if err := r.rejectPrivateResolution(ctx, target.repoURL); err != nil {
+			mcpLogger.Warn("rejected MCP repository host, skipping", "url", redactURL(target.repoURL), "error", err)
+
+			reason := FailureSourceUnreachable
+			if ClassifyError(ctx, err) == FailureScannerTimeout {
+				reason = FailureScannerTimeout
+			}
+
+			return &ScanResult{
+				Skipped:       true,
+				SkippedReason: fmt.Sprintf("repository %s: %s", redactURL(target.repoURL), err),
+				FailureReason: reason,
+			}, nil
+		}
+	}
+
 	tmpDir, err := os.MkdirTemp("", "mcp-scan-*")
 	if err != nil {
 		return nil, fmt.Errorf("create temp dir: %w", err)
@@ -138,8 +236,8 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 
 	defer os.RemoveAll(tmpDir)
 
-	if err := gitClone(ctx, repoURL, tmpDir); err != nil {
-		mcpLogger.Warn("repository not cloneable, skipping scan", "url", repoURL, "error", err)
+	if err := gitClone(ctx, target.repoURL, tmpDir); err != nil {
+		mcpLogger.Warn("repository not cloneable, skipping scan", "url", redactURL(target.repoURL), "error", err)
 
 		// Not classified more finely: git hides private, deleted, renamed and
 		// rate-limited alike behind exit 128. Consumers use the
@@ -151,16 +249,16 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 
 		return &ScanResult{
 			Skipped:       true,
-			SkippedReason: fmt.Sprintf("git clone failed: %s: %s", repoURL, err),
+			SkippedReason: fmt.Sprintf("git clone failed: %s: %s", redactURL(target.repoURL), err),
 			FailureReason: reason,
 		}, nil
 	}
 
 	scanDir := tmpDir
-	if subfolder != "" {
+	if target.subfolder != "" {
 		// The subfolder is publisher-controlled record data. Rooting the inner
 		// join at "/" collapses any leading .. so it cannot walk out of the clone.
-		scanDir = filepath.Join(tmpDir, filepath.Join("/", subfolder))
+		scanDir = filepath.Join(tmpDir, filepath.Join("/", target.subfolder))
 	}
 
 	absDir, err := filepath.Abs(scanDir)

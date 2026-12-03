@@ -69,7 +69,7 @@ The scan task runs security scanners against record artifacts and persists the r
 
 1. Queries the database for records with no recent scan result (per configured TTL)
 2. For each record, pulls the full record from the store
-3. Runs each configured scanner (mcp-scanner, skill-scanner) independently
+3. Runs each configured scanner (mcp-scanner, skill-scanner, a2a-scanner) independently. mcp-scanner also reads MCP Server Cards carried by an AI Catalog module
 4. Pushes each scanner's `ScanReport` as an OCI referrer (`agntcy.dir.security.v1.ScanReport`) attached to the record CID
 5. Upserts a summary row into the `scan_reports` table for efficient TTL-based filtering
 

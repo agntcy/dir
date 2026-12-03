@@ -105,8 +105,11 @@ vulnerabilities, policy violations, and malicious patterns before records are co
 The Directory reconciler runs three scanner types against each record:
 
 - **[MCP scanner](https://cisco-ai-defense.github.io/docs/mcp-scanner)** (`mcp-scanner behavioral`) — clones the source repository referenced in the
-  record's `source_code` locator and runs behavioral analysis. Invoked automatically for
-  records that have a source-code locator.
+  record's `source_code` locator and runs behavioral analysis, then scans live `sse` and
+  `streamable-http` endpoints the record declares. An `integration/ai_catalog` module is
+  scanned the same way: each MCP Server Card contributes its `repository` and its `remotes`.
+  A card the catalog only links by URL is fetched first. Invoked automatically for records
+  that have one of those.
 - **[Skill scanner](https://cisco-ai-defense.github.io/docs/skill-scanner)** (`skill-scanner scan --use-behavioral --use-trigger`) — extracts the
   agentskills bundle from the record's `integration/mcp` module artifact and runs static,
   bytecode, pipeline, behavioral, and trigger analyzers. Invoked automatically for records
