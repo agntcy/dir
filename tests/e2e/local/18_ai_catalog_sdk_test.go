@@ -302,8 +302,8 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 			}
 			result := validate.Validate(doc)
 			gomega.Expect(result.IsValid).To(gomega.BeTrue(), "SDK validation errors: %+v", result.Errors)
-			gomega.Expect(entry.TrustManifest).NotTo(gomega.BeNil())
-			gomega.Expect(entry.TrustManifest.Identity).To(gomega.Equal(wireEntry.GetTrustManifest().GetIdentity()))
+			gomega.Expect(entry.TrustManifests).NotTo(gomega.BeEmpty())
+			gomega.Expect(entry.TrustManifests[0].Contributor).To(gomega.Equal(wireEntry.GetTrustManifest().GetIdentity()))
 		})
 
 		ginkgo.It("parses natural-language search results with the SDK", func(ctx ginkgo.SpecContext) {
@@ -468,7 +468,9 @@ func normalizeCatalogWireJSON(raw []byte) ([]byte, error) {
 // rewrites protojson 64-bit integers (JSON strings) so encoding/json can
 // unmarshal them into the SDK's numeric fields.
 func normalizeCatalogObjectJSON(value map[string]any) error {
-	if err := normalizeTrustManifestJSON(value["trustManifest"]); err != nil {
+	rewriteWireTrustManifest(value)
+
+	if err := normalizeTrustManifestList(value["trustManifests"]); err != nil {
 		return err
 	}
 
@@ -490,6 +492,52 @@ func normalizeCatalogObjectJSON(value map[string]any) error {
 		}
 
 		if err := normalizeCatalogObjectJSON(entry); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// rewriteWireTrustManifest moves a Directory wire trustManifest onto the
+// trustManifests field the AI Catalog SDK reads, and copies identity to contributor.
+func rewriteWireTrustManifest(value map[string]any) {
+	if _, ok := value["trustManifests"]; ok {
+		return
+	}
+
+	manifest, ok := value["trustManifest"].(map[string]any)
+	if !ok {
+		return
+	}
+
+	copyIdentityToContributor(manifest)
+
+	value["trustManifests"] = []any{manifest}
+	delete(value, "trustManifest")
+}
+
+func copyIdentityToContributor(manifest map[string]any) {
+	if _, ok := manifest["contributor"]; ok {
+		return
+	}
+
+	identity, ok := manifest["identity"].(string)
+	if !ok || identity == "" {
+		return
+	}
+
+	manifest["contributor"] = identity
+}
+
+func normalizeTrustManifestList(manifests any) error {
+	items, ok := manifests.([]any)
+	if !ok {
+		return nil
+	}
+
+	for _, manifest := range items {
+		if err := normalizeTrustManifestJSON(manifest); err != nil {
 			return err
 		}
 	}
@@ -597,8 +645,10 @@ func TestParseCatalogDocument_ProtoJSONAttestationSize(t *testing.T) {
   }]
 }`)
 
-	if _, err := catalog.Parse(raw); err == nil {
-		t.Fatal("protojson size strings should fail SDK parse before normalization")
+	// The SDK ignores the singular wire field, so the string size is invisible
+	// until normalization moves trustManifest onto trustManifests.
+	if _, err := catalog.Parse(raw); err != nil {
+		t.Fatalf("unnormalized wire JSON should parse, got %v", err)
 	}
 
 	doc, err := parseCatalogDocument(raw)
@@ -609,5 +659,18 @@ func TestParseCatalogDocument_ProtoJSONAttestationSize(t *testing.T) {
 	result := validate.Validate(doc)
 	if !result.IsValid {
 		t.Fatalf("normalized catalog invalid: %+v", result.Errors)
+	}
+
+	if len(doc.Entries) != 1 || len(doc.Entries[0].TrustManifests) != 1 {
+		t.Fatalf("wire trust manifest was not parsed: %+v", doc.Entries)
+	}
+
+	manifest := doc.Entries[0].TrustManifests[0]
+	if manifest.Contributor != "urn:air:org.agntcy:cid:abc" {
+		t.Fatalf("contributor = %q", manifest.Contributor)
+	}
+
+	if len(manifest.Attestations) != 1 || manifest.Attestations[0].Size == nil || *manifest.Attestations[0].Size != 1 {
+		t.Fatalf("attestation size = %+v", manifest.Attestations)
 	}
 }
