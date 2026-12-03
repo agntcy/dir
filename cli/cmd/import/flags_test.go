@@ -1,0 +1,169 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// SPDX-License-Identifier: Apache-2.0
+
+package importcmd
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
+	corev1 "github.com/agntcy/dir/api/core/v1"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/structpb"
+)
+
+func TestModeFlagSelectsStaticWithoutConfig(t *testing.T) {
+	o, flags := newTestOptions(t, "--mode", "static", "--type", "mcp-registry", "--url", "https://example.com",
+		"--skill", "software_engineering/code_documentation/project_documentation",
+		"--domain", "technology/software_engineering")
+
+	require.NoError(t, o.loadConfig(flags))
+	require.NoError(t, o.Validate())
+
+	require.NotNil(t, o.Enricher.Static)
+	assert.Nil(t, o.Enricher.LLM)
+	assert.Len(t, o.Enricher.Static.Skills, 1)
+	assert.Equal(t, "software_engineering/code_documentation/project_documentation", o.Enricher.Static.Skills[0].GetName())
+	assert.Equal(t, "technology/software_engineering", o.Enricher.Static.Domains[0].GetName())
+	assert.False(t, o.needsAutoProvision)
+}
+
+func TestModeFlagSelectsLLM(t *testing.T) {
+	o, flags := newTestOptions(t, "--mode", "llm", "--type", "mcp-registry", "--url", "https://example.com")
+
+	require.NoError(t, o.loadConfig(flags))
+
+	require.NotNil(t, o.Enricher.LLM)
+	assert.Nil(t, o.Enricher.Static)
+	assert.Equal(t, "azure:gpt-4o", o.Enricher.LLM.ToolHost.Model)
+}
+
+func TestUnknownModeIsRejected(t *testing.T) {
+	o, flags := newTestOptions(t, "--mode", "magic")
+
+	err := o.loadConfig(flags)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown --mode")
+}
+
+func TestInlineSkillsMergeWithStaticConfig(t *testing.T) {
+	path := writeConfig(t, `
+type: mcp-registry
+url: https://registry.example.com/v0.1
+enricher:
+  static:
+    skills:
+      - name: natural_language_processing/text_completion
+        id: 10201
+`)
+
+	o, flags := newTestOptions(t, "--config", path, "--skill", "software_engineering/code_documentation/api_documentation")
+	require.NoError(t, o.loadConfig(flags))
+
+	require.NotNil(t, o.Enricher.Static)
+	require.Len(t, o.Enricher.Static.Skills, 2)
+	assert.Equal(t, "natural_language_processing/text_completion", o.Enricher.Static.Skills[0].GetName())
+	assert.Equal(t, "software_engineering/code_documentation/api_documentation", o.Enricher.Static.Skills[1].GetName())
+}
+
+func TestBothSkillAndDomainFlagsSkipAuto(t *testing.T) {
+	o, flags := newTestOptions(t, "--type", "mcp-registry", "--url", "https://example.com",
+		"--skill", "software_engineering/code_documentation/project_documentation",
+		"--domain", "technology/software_engineering")
+
+	require.NoError(t, o.loadConfig(flags))
+
+	require.NotNil(t, o.Enricher.Static)
+	assert.False(t, o.needsAutoProvision)
+}
+
+func TestAuthorFlagBindsToConfig(t *testing.T) {
+	o, flags := newTestOptions(t, "--mode", "static", "--author", "Ada", "--author", "Grace")
+	require.NoError(t, o.loadConfig(flags))
+	assert.Equal(t, []string{"Ada", "Grace"}, o.Authors)
+}
+
+func TestParseModuleFlagJSONAndFile(t *testing.T) {
+	mod, err := parseModuleFlag(`{"name":"external/platform","data":{"owner":"alice@example.com"}}`)
+	require.NoError(t, err)
+	assert.Equal(t, "external/platform", mod["name"])
+
+	path := filepath.Join(t.TempDir(), "mod.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"name":"external/team","data":{"team":"tools"}}`), 0o600))
+
+	mod, err = parseModuleFlag("@" + path)
+	require.NoError(t, err)
+	assert.Equal(t, "external/team", mod["name"])
+
+	_, err = parseModuleFlag(`{"data":{}}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "name")
+}
+
+func TestAppendModulesReplacesSameName(t *testing.T) {
+	data, err := structpb.NewStruct(map[string]any{
+		"modules": []any{map[string]any{"name": "external/platform", "data": map[string]any{"owner": "old"}}},
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, appendModules(data, []map[string]any{
+		{"name": "external/platform", "data": map[string]any{"owner": "alice@example.com"}},
+		{"name": "external/audit", "data": map[string]any{"ok": true}},
+	}))
+
+	list := data.GetFields()["modules"].GetListValue().GetValues()
+	require.Len(t, list, 2)
+	assert.Equal(t, "external/platform", list[0].GetStructValue().GetFields()["name"].GetStringValue())
+	assert.Equal(t, "alice@example.com", list[0].GetStructValue().GetFields()["data"].GetStructValue().GetFields()["owner"].GetStringValue())
+	assert.Equal(t, "external/audit", list[1].GetStructValue().GetFields()["name"].GetStringValue())
+}
+
+func TestRecordOverlayReplacesSkillsAndAppendsModules(t *testing.T) {
+	data, err := structpb.NewStruct(map[string]any{
+		"name":    "example.com/rec",
+		"skills":  []any{map[string]any{"name": "old/skill"}},
+		"domains": []any{map[string]any{"name": "old/domain"}},
+	})
+	require.NoError(t, err)
+
+	rec := &corev1.Record{Data: data}
+	over := recordOverlay{
+		replaceSkills: []enricherconfig.TaxonomyClass{{Name: "software_engineering/code_documentation/api_documentation"}},
+		modules:       []map[string]any{{"name": "external/platform", "data": map[string]any{"owner": "ada"}}},
+	}
+	require.NoError(t, over.apply(rec))
+
+	skills := rec.GetData().GetFields()["skills"].GetListValue().GetValues()
+	require.Len(t, skills, 1)
+	assert.Equal(t, "software_engineering/code_documentation/api_documentation", skills[0].GetStructValue().GetFields()["name"].GetStringValue())
+	assert.Equal(t, "old/domain", rec.GetData().GetFields()["domains"].GetListValue().GetValues()[0].GetStructValue().GetFields()["name"].GetStringValue())
+	assert.Equal(t, "external/platform", rec.GetData().GetFields()["modules"].GetListValue().GetValues()[0].GetStructValue().GetFields()["name"].GetStringValue())
+}
+
+type stubExtractor struct {
+	skills, domains []enricherconfig.TaxonomyClass
+}
+
+func (s stubExtractor) Extract(context.Context, string) (enricherconfig.ExtractResult, error) {
+	return enricherconfig.ExtractResult{Skills: s.skills, Domains: s.domains}, nil
+}
+
+func TestOverrideExtractorKeepsHandSetSkills(t *testing.T) {
+	inner := stubExtractor{
+		skills:  []enricherconfig.TaxonomyClass{{Name: "auto/skill"}},
+		domains: []enricherconfig.TaxonomyClass{{Name: "auto/domain"}},
+	}
+	ext := &overrideExtractor{
+		inner:  inner,
+		skills: []enricherconfig.TaxonomyClass{{Name: "hand/skill"}},
+	}
+
+	res, err := ext.Extract(t.Context(), "text")
+	require.NoError(t, err)
+	assert.Equal(t, []enricherconfig.TaxonomyClass{{Name: "hand/skill"}}, res.Skills)
+	assert.Equal(t, []enricherconfig.TaxonomyClass{{Name: "auto/domain"}}, res.Domains)
+}

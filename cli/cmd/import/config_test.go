@@ -27,19 +27,7 @@ func newTestOptions(t *testing.T, args ...string) (*options, *pflag.FlagSet) {
 
 	o := &options{}
 	flags := pflag.NewFlagSet("import", pflag.ContinueOnError)
-
-	flags.StringVar(&o.ConfigFile, "config", "", "")
-	flags.StringVar(&o.FilePath, "file-path", "", "")
-	flags.StringVar(&o.TypeFlag, "type", "", "")
-	flags.StringVar(&o.RegistryURL, "url", "", "")
-	flags.StringToStringVar(&o.Filters, "filter", nil, "")
-	flags.IntVar(&o.Limit, "limit", 0, "")
-	flags.BoolVar(&o.Sign, "sign", false, "")
-	flags.StringVar(&o.OutputCIDFile, "output-cids", "", "")
-	flags.BoolVar(&o.DryRun, "dry-run", false, "")
-	flags.StringVar(&o.OutputDir, "output-dir", "", "")
-	flags.BoolVar(&o.Force, "force", false, "")
-	flags.BoolVar(&o.Debug, "debug", false, "")
+	addImportFlags(flags, o)
 
 	require.NoError(t, flags.Parse(args))
 
@@ -70,9 +58,9 @@ func TestLoadConfigDefaultsWithoutFile(t *testing.T) {
 
 	require.NoError(t, o.loadConfig(flags))
 
-	require.NotNil(t, o.Enricher.LLM)
-	assert.Equal(t, enricherconfig.DefaultRequestsPerMinute, o.Enricher.LLM.RequestsPerMinute)
-	assert.Equal(t, "azure:gpt-4o", o.Enricher.LLM.ToolHost.Model)
+	require.NotNil(t, o.Enricher.Extractor, "default mode is auto")
+	assert.Nil(t, o.Enricher.LLM)
+	assert.True(t, o.needsAutoProvision || o.Enricher.Extractor.Extractor != nil)
 }
 
 func TestLoadConfigFromFile(t *testing.T) {

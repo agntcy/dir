@@ -65,6 +65,8 @@ func TestExplicitConfigOverridesImplicit(t *testing.T) {
 
 	assert.Equal(t, 5, o.Limit)
 	assert.Empty(t, o.SchemaVersion)
-	// The implicit file is ignored entirely when --config is given.
-	require.NotNil(t, o.Enricher.LLM)
+	// The implicit file is ignored entirely when --config is given, so the
+	// default mode (auto) applies.
+	require.NotNil(t, o.Enricher.Extractor)
+	assert.Nil(t, o.Enricher.LLM)
 }

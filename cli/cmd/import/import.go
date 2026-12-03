@@ -9,11 +9,13 @@ import (
 	"os"
 	"strings"
 
+	impconfig "github.com/agntcy/dir-importer/config"
 	"github.com/agntcy/dir-importer/factory"
 	"github.com/agntcy/dir-importer/types"
 	signcmd "github.com/agntcy/dir/cli/cmd/sign"
 	"github.com/agntcy/dir/cli/presenter"
 	ctxUtils "github.com/agntcy/dir/cli/util/context"
+	"github.com/agntcy/dir/client"
 	"github.com/spf13/cobra"
 )
 
@@ -48,6 +50,20 @@ Examples:
   dirctl import --type=agent-skill --file-path=./my-skill
 
   dirctl import --type=mcp-registry --url=https://registry.modelcontextprotocol.io/v0.1 --sign --key=./cosign.key
+
+  # Nothing set: skills and domains are filled by the local model (--mode auto is the default)
+  dirctl import --type agent-skill --file-path skills/release-notes
+
+  # Skills set by hand; domains still filled automatically
+  dirctl import --type agent-skill --file-path skills/release-notes \
+    --skill software_engineering/code_documentation/project_documentation
+
+  # Nothing is filled automatically and no model is used
+  dirctl import --mode static --type mcp --file-path mcp/repo-wiki.json \
+    --author "Platform Tools team" \
+    --skill software_engineering/code_documentation/api_documentation \
+    --domain technology/software_engineering \
+    --module '{"name":"external/platform","data":{"owner":"alice@example.com"}}'
 `,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runImport(cmd)
@@ -78,6 +94,10 @@ func runImport(cmd *cobra.Command) error {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
+	if err := opts.ensureAutoExtractor(cmd); err != nil {
+		return err
+	}
+
 	// Release the OASF extractor (and its remote gRPC connection, if any) resolved
 	// for the extractor enricher when the import finishes.
 	if opts.extractorCloser != nil {
@@ -96,7 +116,9 @@ func runImport(cmd *cobra.Command) error {
 		return err
 	}
 
-	importer, err := factory.Create(cmd.Context(), c, opts.Config)
+	client := importerClient(c, opts)
+
+	importer, err := factory.Create(cmd.Context(), client, opts.Config)
 	if err != nil {
 		return fmt.Errorf("failed to create importer: %w", err)
 	}
@@ -105,21 +127,34 @@ func runImport(cmd *cobra.Command) error {
 
 	if opts.DryRun {
 		result = importer.DryRun(cmd.Context())
+		if err := applyOverlayToDryRunDir(result.OutputDir, opts.recordOverlay()); err != nil {
+			return err
+		}
 	} else {
 		result = importer.Run(cmd.Context())
 	}
 
 	printSummary(cmd, result)
 
-	if opts.OutputCIDFile != "" && len(result.ImportedCIDs) > 0 {
-		content := strings.Join(result.ImportedCIDs, "\n") + "\n"
-
-		if err := os.WriteFile(opts.OutputCIDFile, []byte(content), 0o600); err != nil { //nolint:mnd
-			return fmt.Errorf("failed to write CIDs to file: %w", err)
-		}
-
-		presenter.Printf(cmd, "CIDs written to: %s\n", opts.OutputCIDFile)
+	if err := writeImportedCIDs(cmd, result, opts.OutputCIDFile); err != nil {
+		return err
 	}
+
+	return nil
+}
+
+func writeImportedCIDs(cmd *cobra.Command, result *types.ImportResult, path string) error {
+	if path == "" || len(result.ImportedCIDs) == 0 {
+		return nil
+	}
+
+	content := strings.Join(result.ImportedCIDs, "\n") + "\n"
+
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil { //nolint:mnd
+		return fmt.Errorf("failed to write CIDs to file: %w", err)
+	}
+
+	presenter.Printf(cmd, "CIDs written to: %s\n", path)
 
 	return nil
 }
@@ -172,4 +207,13 @@ func configureSigning(cmd *cobra.Command, c signcmd.Signer) error {
 	opts.SignFunc = signRecord
 
 	return nil
+}
+
+func importerClient(c *client.Client, o *options) impconfig.ClientInterface {
+	over := o.recordOverlay()
+	if !over.needed() {
+		return c
+	}
+
+	return &overlayClient{ClientInterface: c, overlay: over}
 }
