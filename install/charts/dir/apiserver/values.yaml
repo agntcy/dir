@@ -793,7 +793,7 @@ postgresql:
     repository: bitnami/postgresql
     # renovate: datasource=docker depName=docker.io/bitnami/postgresql versioning=docker
     tag: latest
-    digest: "sha256:046418017a65bb5f14cbaf139af23542a1cdc94cc535fb6c84c5731502e21caf"
+    digest: "sha256:c5c2e2bddd4547517ad9c67eea9ac60066b259b56402ba40d162182ab552b442"
   auth:
     username: "dir"
     password: "dirpassword"
