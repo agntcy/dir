@@ -54,55 +54,73 @@ func (r *SkillRunner) Name() string { return "skill" }
 
 // Run extracts the agentskills bundle from the record, writes it to a temporary
 // directory, and runs `skill-scanner scan` against it.
-func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, error) {
-	raw := skillArtifactBytes(record)
+func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
+	raw, target := locateSkillArtifact(record)
 	if raw == nil {
-		return &ScanResult{
+		return oneInvocation(target, &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no agentskills module found",
 			FailureReason: FailureArtifactMissing,
-		}, nil
+		})
 	}
 
 	tmpDir, err := os.MkdirTemp("", "skill-scan-*")
 	if err != nil {
-		return nil, fmt.Errorf("create temp dir: %w", err)
+		return nil, nil, fmt.Errorf("create temp dir: %w", err)
 	}
 
 	defer os.RemoveAll(tmpDir)
 
 	if err := exportfmt.ExtractSkillBundleArchive(raw, tmpDir); err != nil {
-		return nil, fmt.Errorf("extract skill content: %w", err)
+		return nil, nil, fmt.Errorf("extract skill content: %w", err)
 	}
 
 	rawOutput, err := runSkillScanner(ctx, r.cfg.CLIPath, tmpDir)
 	if err != nil {
-		return nil, fmt.Errorf("skill-scanner: %w", err)
+		return nil, nil, fmt.Errorf("skill-scanner: %w", err)
 	}
 
 	result, err := parseSkillOutput(rawOutput)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	result.Version = getVersion(r.cfg.CLIPath, "--version")
 	// static, bytecode, and pipeline run by default; behavioral and trigger are
 	// explicitly enabled via --use-behavioral and --use-trigger.
 	result.Analyzers = []string{"behavioral", "bytecode", "pipeline", "static", "trigger"}
+	result.setInvocation(scanInvocation{}.
+		arg(r.cfg.CLIPath).
+		arg("scan").
+		vary(tmpDir).
+		args("--use-behavioral", "--use-trigger", "--detailed", "--format", "json"))
 
-	return result, nil
+	return oneInvocation(target, result)
 }
 
 // skillArtifactBytes finds the agentskills module in the record and returns the
 // raw artifact bytes (base64-decoded from modules[*].artifact.data).
 // Returns nil if the module is absent or the artifact is unreadable.
 func skillArtifactBytes(record *corev1.Record) []byte {
-	data := record.GetData()
-	if data == nil {
-		return nil
+	raw, _ := locateSkillArtifact(record)
+
+	return raw
+}
+
+// locateSkillArtifact returns the first agentskills artifact and the target
+// of its module. The target is the record when no artifact is scanned.
+func locateSkillArtifact(record *corev1.Record) ([]byte, string) {
+	if record == nil {
+		return nil, ""
 	}
 
-	for _, modVal := range data.GetFields()["modules"].GetListValue().GetValues() {
+	data := record.GetData()
+	if data == nil {
+		return nil, ""
+	}
+
+	modules := data.GetFields()["modules"].GetListValue().GetValues()
+	for i, modVal := range modules {
 		mod := modVal.GetStructValue()
 		if mod == nil {
 			continue
@@ -114,20 +132,20 @@ func skillArtifactBytes(record *corev1.Record) []byte {
 
 		encoded := mod.GetFields()["artifact"].GetStructValue().GetFields()["data"].GetStringValue()
 		if encoded == "" {
-			return nil
+			return nil, ""
 		}
 
 		raw, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
 			skillLogger.Warn("failed to base64-decode skill artifact", "error", err)
 
-			return nil
+			return nil, ""
 		}
 
-		return raw
+		return raw, fmt.Sprintf("/modules/%d", i)
 	}
 
-	return nil
+	return nil, ""
 }
 
 func runSkillScanner(ctx context.Context, cliPath, scanDir string) ([]byte, error) {
