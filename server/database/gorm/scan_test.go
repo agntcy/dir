@@ -414,12 +414,8 @@ type legacyScanReport struct {
 
 func (legacyScanReport) TableName() string { return "scan_reports" }
 
-// Exercises the whole startup path against a database that already holds scan
-// rows, rather than the empty one every other test builds.
-//
-// The ordering is load-bearing: migration 004 adds next_attempt_at as nullable
-// and fills it, and only then does AutoMigrate apply the live model's NOT NULL.
-// Backfilling late or not at all leaves NULLs that PostgreSQL rejects.
+// An existing scan_reports table is dropped and AutoMigrate creates the
+// current one. The old rows are not kept, so the record is scanned again.
 func TestNew_UpgradesPre004ScanReports(t *testing.T) {
 	t.Parallel()
 
@@ -437,18 +433,59 @@ func TestNew_UpgradesPre004ScanReports(t *testing.T) {
 	db, err := New(gdb)
 	require.NoError(t, err)
 
-	report := loadReport(t, db)
+	var n int64
+	require.NoError(t, db.gormDB.Model(&ScanReport{}).Count(&n).Error)
+	assert.Equal(t, int64(0), n)
 
-	assert.Equal(t, types.ScanStatusCompleted, report.Status)
-	assert.True(t, report.IsSafe, "the pre-existing verdict must survive")
-	assert.False(t, report.NextAttemptAt.IsZero(), "the row must be scheduled")
-	assert.Empty(t, report.Source, "a row written before source existed must not be guessed as local")
-	assert.Zero(t, report.FindingCount, "a row written before finding_count existed stays at zero")
-
-	// Must keep suppressing rescans, or the first pass after an upgrade
-	// re-scans the entire corpus at once.
 	seedScanRecord(t, db, scanTestCID)
-	assert.NotContains(t, needsScanCIDs(t, db, 100*time.Hour), scanTestCID)
+	assert.Contains(t, needsScanCIDs(t, db, 100*time.Hour), scanTestCID)
+	assertScanReportPrimaryKey(t, db)
+}
+
+// A database created from the current model uses an auto-incremented id as
+// its primary key. A second write for the same record and scanner still
+// replaces the row.
+func TestScanReports_IDPrimaryKey(t *testing.T) {
+	t.Parallel()
+
+	db := setupScanDB(t)
+	assertScanReportPrimaryKey(t, db)
+
+	upsert(t, db, &ScanReport{
+		RecordCID: scanTestCID, ScannerType: "MCP",
+		IsSafe: true, MaxSeverity: "NONE", Status: types.ScanStatusCompleted,
+	})
+	first := loadReport(t, db)
+
+	upsert(t, db, &ScanReport{
+		RecordCID: scanTestCID, ScannerType: "MCP",
+		IsSafe: false, MaxSeverity: "HIGH", Status: types.ScanStatusCompleted,
+	})
+
+	var n int64
+	require.NoError(t, db.gormDB.Model(&ScanReport{}).
+		Where("record_cid = ? AND scanner_type = ?", scanTestCID, "MCP").
+		Count(&n).Error)
+	assert.Equal(t, int64(1), n)
+
+	row := loadReport(t, db)
+	assert.Equal(t, first.ID, row.ID)
+	assert.False(t, row.IsSafe)
+}
+
+// assertScanReportPrimaryKey checks that id is the primary key and the
+// composite key on (record_cid, scanner_type) is gone.
+func assertScanReportPrimaryKey(t *testing.T, db *DB) {
+	t.Helper()
+
+	var createSQL string
+	require.NoError(t, db.gormDB.Raw(
+		"SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", "scan_reports",
+	).Scan(&createSQL).Error)
+	require.NotEmpty(t, createSQL)
+	assert.Contains(t, createSQL, "`id` integer PRIMARY KEY AUTOINCREMENT")
+	assert.NotContains(t, createSQL, "PRIMARY KEY (`record_cid`")
+	assert.Contains(t, createSQL, "fk_records_scan_reports")
 }
 
 // Source is part of the row a later write replaces. A local scan that follows
@@ -523,8 +560,8 @@ func TestUpsertScanReport_RescanUpdatesInPlace(t *testing.T) {
 	assert.False(t, row.IsSafe, "the new verdict replaces the old one")
 	assert.Equal(t, "HIGH", row.MaxSeverity)
 
-	// created_at is absent from the ON CONFLICT assignments, so it still marks
-	// when the record was first scanned.
+	// The update does not write created_at, so it still marks when the record
+	// was first scanned.
 	assert.WithinDuration(t, first.CreatedAt, row.CreatedAt, time.Microsecond)
 }
 

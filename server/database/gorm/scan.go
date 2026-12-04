@@ -11,13 +11,14 @@ import (
 	coretypes "github.com/agntcy/dir/api/core/types"
 	"github.com/agntcy/dir/server/types"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
-// ScanReport stores one scanner-run result per (record_cid, scanner_type).
+// ScanReport stores one scanner-run result. ID is the primary key.
+// UpsertScanReport still finds the row to replace by (record_cid, scanner_type).
 type ScanReport struct {
-	RecordCID   string `gorm:"column:record_cid;primaryKey;not null"`
-	ScannerType string `gorm:"column:scanner_type;primaryKey;not null"` // "MCP", "SKILL", or "A2A"
+	ID          uint   `gorm:"column:id;primaryKey;autoIncrement"`
+	RecordCID   string `gorm:"column:record_cid;not null"`
+	ScannerType string `gorm:"column:scanner_type;not null"` // "MCP", "SKILL", or "A2A"
 	IsSafe      bool   `gorm:"column:is_safe;not null"`
 	MaxSeverity string `gorm:"column:max_severity;not null"` // e.g. "HIGH", "NONE"
 
@@ -62,13 +63,15 @@ func (s *ScanReport) GetFailureDetail() string { return s.FailureDetail }
 func (s *ScanReport) GetSource() string        { return s.Source }
 func (s *ScanReport) GetFindingCount() int     { return s.FindingCount }
 
-// UpsertScanReport inserts or replaces a scan_reports row keyed by
+// UpsertScanReport inserts or replaces a scan_reports row for one
 // (record_cid, scanner_type), maintaining the failure counter and the retry
 // schedule.
 //
 // The read-modify-write needs a transaction because the next attempt time
-// derives from the incremented failure count, and doing that in the ON CONFLICT
-// clause would need date arithmetic SQLite and PostgreSQL spell differently.
+// derives from the incremented failure count, and doing that in one statement
+// would need date arithmetic SQLite and PostgreSQL spell differently. The
+// table has no unique constraint on the pair, so the existing row is loaded
+// and updated by its id.
 func (d *DB) UpsertScanReport(report types.ScanReportObject, schedule types.ScanSchedule) error {
 	now := time.Now()
 
@@ -112,26 +115,35 @@ func (d *DB) UpsertScanReport(report types.ScanReportObject, schedule types.Scan
 
 		row.NextAttemptAt = schedule.NextAttempt(now, row.ConsecutiveFailures)
 
-		err = tx.Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "record_cid"}, {Name: "scanner_type"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"is_safe",
-				"max_severity",
-				"status",
-				"failure_reason",
-				"failure_detail",
-				"consecutive_failures",
-				"next_attempt_at",
-				"source",
-				"finding_count",
-				"updated_at",
-			}),
-		}).Create(row).Error
+		// Decided before the write. Updates copies the new values back onto
+		// existing, so a comparison afterwards would always look unchanged.
+		changed := !existed || scanFactsChanged(&existing, row)
+
+		if existed {
+			// A map, not the struct: Updates skips zero-value fields on a struct,
+			// and a clean rescan stores is_safe changes, empty failure text, and
+			// a finding count of zero.
+			err = tx.Model(&existing).Updates(map[string]any{
+				"is_safe":              row.IsSafe,
+				"max_severity":         row.MaxSeverity,
+				"status":               row.Status,
+				"failure_reason":       row.FailureReason,
+				"failure_detail":       row.FailureDetail,
+				"consecutive_failures": row.ConsecutiveFailures,
+				"next_attempt_at":      row.NextAttemptAt,
+				"source":               row.Source,
+				"finding_count":        row.FindingCount,
+				"updated_at":           row.UpdatedAt,
+			}).Error
+		} else {
+			err = tx.Create(row).Error
+		}
+
 		if err != nil {
 			return err
 		}
 
-		if existed && !scanFactsChanged(&existing, row) {
+		if !changed {
 			return nil
 		}
 
