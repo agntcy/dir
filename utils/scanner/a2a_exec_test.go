@@ -75,7 +75,7 @@ func TestA2ARunner_Run_Safe(t *testing.T) {
 
 	r := NewA2ARunner(A2AConfig{CLIPath: bin})
 
-	got, err := r.Run(t.Context(), a2aRecordWithCard(t))
+	got, _, err := r.Run(t.Context(), a2aRecordWithCard(t))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestA2ARunner_Run_UnsafeWithFindings(t *testing.T) {
 
 	r := NewA2ARunner(A2AConfig{CLIPath: fakeScannerBin(t)})
 
-	got, err := r.Run(t.Context(), a2aRecordWithCard(t))
+	got, _, err := r.Run(t.Context(), a2aRecordWithCard(t))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestA2ARunner_Run_ScannerExitError(t *testing.T) {
 
 	r := NewA2ARunner(A2AConfig{CLIPath: fakeScannerBin(t)})
 
-	_, err := r.Run(t.Context(), a2aRecordWithCard(t))
+	_, _, err := r.Run(t.Context(), a2aRecordWithCard(t))
 	if err == nil {
 		t.Fatal("a non-zero scanner exit should surface an error")
 	}
@@ -150,7 +150,7 @@ func TestA2ARunner_Run_MissingOutputFile(t *testing.T) {
 
 	r := NewA2ARunner(A2AConfig{CLIPath: fakeScannerBin(t)})
 
-	_, err := r.Run(t.Context(), a2aRecordWithCard(t))
+	_, _, err := r.Run(t.Context(), a2aRecordWithCard(t))
 	if err == nil {
 		t.Fatal("a scanner that writes no output file should surface a read error")
 	}
@@ -162,7 +162,7 @@ func TestA2ARunner_Run_InvalidScannerOutput(t *testing.T) {
 
 	r := NewA2ARunner(A2AConfig{CLIPath: fakeScannerBin(t)})
 
-	_, err := r.Run(t.Context(), a2aRecordWithCard(t))
+	_, _, err := r.Run(t.Context(), a2aRecordWithCard(t))
 	if err == nil {
 		t.Fatal("unparseable scanner output should surface an error")
 	}

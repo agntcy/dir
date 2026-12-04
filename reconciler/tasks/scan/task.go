@@ -124,18 +124,19 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 	var anyErr error
 
 	for _, r := range t.runners {
-		result, err := r.Run(ctx, rec)
+		result, invocations, err := r.Run(ctx, rec)
 		if err != nil {
 			logger.Warn("Runner failed", "runner", r.Name(), "cid", recordCID, "error", err)
 			anyErr = err
 
 			// Persisted, not just logged: an unrecorded failure matches
-			// GetRecordsNeedingScan on every pass, forever.
+			// GetRecordsNeedingScan on every pass, forever. No invocation
+			// exists yet, so the row is this synthetic failure.
 			t.recordOutcome(recordCID, r.Name(), &scanner.ScanResult{
 				Skipped:       true,
 				SkippedReason: err.Error(),
 				FailureReason: scanner.ClassifyError(ctx, err),
-			}, nil)
+			}, nil, nil)
 
 			continue
 		}
@@ -153,7 +154,7 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 			logger.Warn("Runner could not scan record", "runner", r.Name(), "cid", recordCID,
 				"reason", result.FailureReason, "detail", result.SkippedReason)
 
-			t.recordOutcome(recordCID, r.Name(), result, nil)
+			t.recordOutcome(recordCID, r.Name(), result, invocations, nil)
 
 			continue
 		}
@@ -169,7 +170,7 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 			logger.Warn("Failed to push scan referrer", "runner", r.Name(), "cid", recordCID, "error", pushErr)
 		}
 
-		t.recordOutcome(recordCID, r.Name(), result, report)
+		t.recordOutcome(recordCID, r.Name(), result, invocations, report)
 	}
 
 	return anyErr
@@ -182,7 +183,7 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 // referrer is pushed only for verdicts. Referrers sync to peers, and "I could
 // not clone this repository" describes this node's network position rather than
 // the record.
-func (t *Task) recordOutcome(recordCID, runnerName string, result *scanner.ScanResult, report *scanv1.ScanReport) {
+func (t *Task) recordOutcome(recordCID, runnerName string, result *scanner.ScanResult, invocations []*scanner.ScanResult, report *scanv1.ScanReport) {
 	row := &gormdb.ScanReport{
 		RecordCID:   recordCID,
 		ScannerType: strings.ToUpper(runnerName),
@@ -206,6 +207,53 @@ func (t *Task) recordOutcome(recordCID, runnerName string, result *scanner.ScanR
 
 	if err := t.db.UpsertScanReport(row, t.scanSchedule(result.FailureReason)); err != nil {
 		logger.Warn("Failed to upsert scan report", "runner", runnerName, "cid", recordCID, "error", err)
+	}
+
+	t.recordInvocations(recordCID, runnerName, result, invocations)
+}
+
+// recordInvocations replaces the scan-result rows for one runner. A write failure
+// is non-fatal. An empty invocation list is stored as one row for the record,
+// which is how a runner that failed before producing any is kept.
+func (t *Task) recordInvocations(recordCID, runnerName string, result *scanner.ScanResult, invocations []*scanner.ScanResult) {
+	if len(invocations) == 0 {
+		invocations = []*scanner.ScanResult{result}
+	}
+
+	rows := make([]types.ScanResultObject, len(invocations))
+	for i, invocation := range invocations {
+		rows[i] = invocationRow(invocation)
+	}
+
+	if err := t.db.ReplaceScanResults(recordCID, strings.ToUpper(runnerName), rows); err != nil {
+		logger.Warn("Failed to store scan results", "runner", runnerName, "cid", recordCID, "error", err)
+	}
+}
+
+func invocationRow(result *scanner.ScanResult) *gormdb.ScanResult {
+	if result == nil {
+		return &gormdb.ScanResult{
+			MaxSeverity: scanv1.ScanSeverityNone,
+			Status:      types.ScanStatusFailed,
+			Args:        []string{},
+		}
+	}
+
+	args := result.Args
+	if args == nil {
+		args = []string{}
+	}
+
+	return &gormdb.ScanResult{
+		Target:        result.Target,
+		IsSafe:        result.Safe,
+		MaxSeverity:   result.HighestSeverity(),
+		FindingCount:  len(result.Findings),
+		Status:        result.InvocationStatus(),
+		FailureReason: string(result.FailureReason),
+		FailureDetail: result.SkippedReason,
+		Command:       result.Command,
+		Args:          args,
 	}
 }
 

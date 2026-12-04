@@ -356,17 +356,38 @@ func (s ScanSchedule) NextAttempt(now time.Time, consecutiveFailures int) time.T
 
 // ScanReportDatabaseAPI handles persistence and querying of security scan results.
 //
-// A write here that changes what a policy can read supersedes the verdicts of
-// the policies reading scan facts, in the transaction that stores it.
+// UpsertScanReport is what a policy can read. A write there that changes scan
+// facts supersedes the verdicts of the policies reading them, in the
+// transaction that stores it. ReplaceScanResults stores the invocations
+// and does not.
 type ScanReportDatabaseAPI interface {
-	// UpsertScanReport inserts or updates a scan result row keyed by
+	// UpsertScanReport inserts or updates a scan report row keyed by
 	// (record_cid, scanner_type), maintaining the failure counter and retry
 	// schedule.
 	UpsertScanReport(report ScanReportObject, schedule ScanSchedule) error
 
+	// ReplaceScanResults replaces the invocation rows for one record and
+	// scanner with results. An empty results slice clears the previous rows.
+	ReplaceScanResults(recordCID, scannerType string, results []ScanResultObject) error
+
 	// GetRecordsNeedingScan returns records with no scan result still
 	// suppressing a rescan, bounded by ttl.
 	GetRecordsNeedingScan(ttl time.Duration) ([]coretypes.Record, error)
+}
+
+// ScanResultObject is one scanner invocation of a value in a record. The record
+// and scanner are supplied by the caller that stores the set.
+type ScanResultObject interface {
+	// GetTarget is an RFC 6901 JSON pointer. The empty string is the record.
+	GetTarget() string
+	GetIsSafe() bool
+	GetMaxSeverity() string
+	GetFindingCount() int
+	GetStatus() string // "completed" or "failed"
+	GetFailureReason() string
+	GetFailureDetail() string
+	GetCommand() string
+	GetArgs() []string // raw values replaced by "%s" in the command, in order
 }
 
 // PolicyFacts is what this node has stored about one record: the rows an

@@ -315,6 +315,10 @@ func (f *fakeSignatureDB) UpsertScanReport(types.ScanReportObject, types.ScanSch
 	return nil
 }
 
+func (f *fakeSignatureDB) ReplaceScanResults(string, string, []types.ScanResultObject) error {
+	return nil
+}
+
 func (f *fakeSignatureDB) GetRecordsNeedingScan(time.Duration) ([]coretypes.Record, error) {
 	return nil, nil
 }

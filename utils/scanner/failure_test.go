@@ -292,7 +292,7 @@ func TestMerge_AllScanned_IsNotPartial(t *testing.T) {
 }
 
 // Reduced coverage has to survive nesting: the endpoint phase merges its
-// per-endpoint sub-scans before MCPRunner.Run merges it with the source phase.
+// invocations before MCPRunner.Run merges it with the source phase.
 func TestMerge_NestedPartialPropagates(t *testing.T) {
 	t.Parallel()
 

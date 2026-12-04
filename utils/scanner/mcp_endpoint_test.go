@@ -20,7 +20,7 @@ func TestRunEndpointScan_NilRecord_Skipped(t *testing.T) {
 
 	r := NewMCPRunner(MCPConfig{})
 
-	got := r.runEndpointScan(context.Background(), nil)
+	got, _ := r.runEndpointScan(context.Background(), nil)
 	if !got.Skipped || got.SkippedReason == "" {
 		t.Errorf("nil record should be skipped with a reason: %+v", got)
 	}
@@ -36,7 +36,7 @@ func TestRunEndpointScan_NoConnections_Skipped(t *testing.T) {
 		t.Fatalf("structpb.NewStruct: %v", err)
 	}
 
-	got := r.runEndpointScan(context.Background(), &corev1.Record{Data: st})
+	got, _ := r.runEndpointScan(context.Background(), &corev1.Record{Data: st})
 	if !got.Skipped {
 		t.Error("record with no remote-capable connection should be skipped")
 	}
@@ -57,7 +57,7 @@ func TestRun_DisableEndpointScan_SkipsEndpointPhase(t *testing.T) {
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t), DisableEndpointScan: true})
 	rec := recordWithEndpoints(t, "https://ok.example.com/mcp")
 
-	got, err := r.Run(context.Background(), rec)
+	got, _, err := r.Run(context.Background(), rec)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -88,9 +88,26 @@ func TestRun_EndpointScanEnabled_ProducesFindings(t *testing.T) {
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 	rec := recordWithEndpoints(t, "https://ok.example.com/mcp")
 
-	got, err := r.Run(context.Background(), rec)
+	got, invocations, err := r.Run(context.Background(), rec)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// The source scan finds no locator, then one endpoint runs four subcommands.
+	const wantInvocations = 5
+
+	if len(invocations) != wantInvocations {
+		t.Fatalf("invocations = %d", len(invocations))
+	}
+
+	if invocations[0].Target != "" {
+		t.Fatalf("source target = %q", invocations[0].Target)
+	}
+
+	for _, invocation := range invocations[1:] {
+		if invocation.Target != "/modules/0" {
+			t.Errorf("endpoint target = %q", invocation.Target)
+		}
 	}
 
 	// 1 endpoint x 4 subcommands, one finding each from the fake CLI.
@@ -664,7 +681,7 @@ func TestMCPRunner_EndpointScan_MergesFindingsAcrossEndpointsAndSubcommands(t *t
 
 	rec := recordWithEndpoints(t, "https://a.example.com/mcp", "https://b.example.com/mcp")
 
-	got, err := r.Run(context.Background(), rec)
+	got, _, err := r.Run(context.Background(), rec)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -682,11 +699,11 @@ func TestMCPRunner_EndpointScan_MergesFindingsAcrossEndpointsAndSubcommands(t *t
 	}
 
 	if got.Safe {
-		t.Error("merged result should be Safe=false: every sub-scan reported an unsafe finding")
+		t.Error("merged result should be Safe=false: every invocation reported an unsafe finding")
 	}
 
-	// Every sub-scan runs the same analyzers, so the union is deduplicated and
-	// sorted rather than one entry per sub-scan. That all four subcommands ran
+	// Every invocation runs the same analyzers, so the union is deduplicated and
+	// sorted rather than one name per invocation. That all four subcommands ran
 	// is what the finding count above establishes.
 	wantAnalyzers := []string{"readiness", "yara"}
 	if !slices.Equal(got.Analyzers, wantAnalyzers) {
@@ -700,13 +717,13 @@ func TestMCPRunner_EndpointScan_AllEndpointsUnreachable_SkippedNotError(t *testi
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 	rec := recordWithEndpoints(t, "https://fail-exec.example.com/mcp")
 
-	got, err := r.Run(context.Background(), rec)
+	got, _, err := r.Run(context.Background(), rec)
 	if err != nil {
 		t.Fatalf("network failures must not be surfaced as a hard error, got: %v", err)
 	}
 
 	if !got.Skipped {
-		t.Fatal("want the merged result to be Skipped when every sub-scan failed to reach its endpoint")
+		t.Fatal("want the merged result to be Skipped when every invocation failed to reach its endpoint")
 	}
 
 	if !strings.Contains(got.SkippedReason, "fail-exec.example.com") {
@@ -720,7 +737,7 @@ func TestMCPRunner_EndpointScan_MixedReachability_KeepsSuccessfulFindings(t *tes
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 	rec := recordWithEndpoints(t, "https://ok.example.com/mcp", "https://fail-exec.example.com/mcp")
 
-	got, err := r.Run(context.Background(), rec)
+	got, _, err := r.Run(context.Background(), rec)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -743,13 +760,13 @@ func TestMCPRunner_EndpointScan_UnparsableEndpoint_SkippedNotError(t *testing.T)
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 	rec := recordWithEndpoints(t, "https://bad-json.example.com/mcp")
 
-	got, err := r.Run(context.Background(), rec)
+	got, _, err := r.Run(context.Background(), rec)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if !got.Skipped {
-		t.Fatal("want the merged result to be Skipped when every sub-scan produced unparsable output")
+		t.Fatal("want the merged result to be Skipped when every invocation produced unparsable output")
 	}
 
 	if !strings.Contains(got.SkippedReason, "unparsable output") {
