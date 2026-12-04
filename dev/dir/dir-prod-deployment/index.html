@@ -3352,6 +3352,7 @@ kubectl<span class="w"> </span>logs<span class="w"> </span>-n<span class="w"> </
 <span class="w">  </span>grep<span class="w"> </span><span class="s2">&quot;multiaddr&quot;</span>
 </code></pre></div>
 <p>If the routing service is unreachable, peer discovery and publication will fail silently while the rest of the deployment appears healthy.</p>
+<p>For a node that connects only to peers on the internet, set <code>apiserver.config.routing.disable_private_ips</code> to <code>true</code>. The node then uses and advertises only public IP addresses, and it does not use mDNS to find peers on the local network. Keep the default, <code>false</code>, if the node must find peers on a private network.</p>
 <h3 id="cronjobs">CronJobs</h3>
 <div class="highlight"><pre><span></span><code>kubectl<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-n<span class="w"> </span>&lt;your-dir-admin-namespace&gt;<span class="w"> </span>--sort-by<span class="o">=</span>.metadata.creationTimestamp<span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-10
 </code></pre></div>

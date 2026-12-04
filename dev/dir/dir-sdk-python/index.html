@@ -2059,6 +2059,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery — find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#signing-and-verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2619,6 +2630,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery — find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#signing-and-verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3026,6 +3048,31 @@ endpoints), not to the gRPC TLS connection to the Directory server.</p>
 <span class="n">stream</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">events_v1</span><span class="o">.</span><span class="n">ListenRequest</span><span class="p">())</span>
 <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">stream</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="runtime-discovery-find-running-workloads">Runtime discovery — find running workloads</h3>
+<p><code>RuntimeClient</code> talks to the runtime discovery API (<code>agntcy.dir.runtime.v1.DiscoveryService</code>) served
+by <a href="https://github.com/agntcy/dir-runtime">dir-runtime</a> and <code>dirctl daemon</code>. It connects to
+dir-runtime's own address (<code>localhost:8888</code> by default), separately from <code>Client</code>, so Directory
+credentials are never sent to it.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">agntcy.dir_sdk.client</span><span class="w"> </span><span class="kn">import</span> <span class="n">RuntimeClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">agntcy.dir_sdk.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">runtime_v1</span>
+
+<span class="n">client</span> <span class="o">=</span> <span class="n">RuntimeClient</span><span class="p">(</span><span class="s2">&quot;localhost:8888&quot;</span><span class="p">)</span>
+
+<span class="c1"># List workloads, optionally filtered by labels, runtime types and locator protocols</span>
+<span class="n">workloads</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">list_workloads</span><span class="p">(</span>
+    <span class="n">runtime_v1</span><span class="o">.</span><span class="n">ListWorkloadsRequest</span><span class="p">(</span>
+        <span class="n">labels</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;org.agntcy/discover&quot;</span><span class="p">:</span> <span class="s2">&quot;true&quot;</span><span class="p">},</span>
+        <span class="n">runtime_types</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;kubernetes&quot;</span><span class="p">],</span>
+        <span class="n">locator_protocols</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;tcp&quot;</span><span class="p">],</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">workloads</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">w</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">w</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="p">[</span><span class="n">loc</span><span class="o">.</span><span class="n">url</span> <span class="k">for</span> <span class="n">loc</span> <span class="ow">in</span> <span class="n">w</span><span class="o">.</span><span class="n">locators</span><span class="p">])</span>
+
+<span class="c1"># Get one workload by hostname or ID</span>
+<span class="n">workload</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get_workload</span><span class="p">(</span><span class="n">runtime_v1</span><span class="o">.</span><span class="n">GetWorkloadRequest</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">workloads</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="n">client</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </code></pre></div>
 <h3 id="signing-and-verification">Signing and verification</h3>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">agntcy.dir_sdk.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">core_v1</span><span class="p">,</span> <span class="n">sign_v1</span>

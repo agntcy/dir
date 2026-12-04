@@ -2093,6 +2093,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery — find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#signing-and-verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2608,6 +2619,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery — find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#signing-and-verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2998,6 +3020,28 @@ Envoy gateway that validates OIDC tokens).</p>
 <span class="k">for</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">event</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">stream</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">event</span><span class="p">);</span>
 <span class="p">}</span>
+</code></pre></div>
+<h3 id="runtime-discovery-find-running-workloads">Runtime discovery — find running workloads</h3>
+<p><code>RuntimeClient</code> talks to the runtime discovery API (<code>agntcy.dir.runtime.v1.DiscoveryService</code>) served
+by <a href="https://github.com/agntcy/dir-runtime">dir-runtime</a> and <code>dirctl daemon</code>. It connects to
+dir-runtime's own address (<code>http://localhost:8888</code> by default), separately from <code>Client</code>, so
+Directory credentials are never sent to it.</p>
+<div class="highlight"><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">RuntimeClient</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s1">&#39;agntcy-dir&#39;</span><span class="p">;</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">RuntimeClient</span><span class="p">(</span><span class="s1">&#39;http://localhost:8888&#39;</span><span class="p">);</span>
+
+<span class="c1">// List workloads, optionally filtered by labels, runtime types and locator protocols</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">workloads</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">runtime</span><span class="p">.</span><span class="nx">listWorkloads</span><span class="p">({</span>
+<span class="w">    </span><span class="nx">labels</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s1">&#39;org.agntcy/discover&#39;</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;true&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">    </span><span class="nx">runtimeTypes</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s1">&#39;kubernetes&#39;</span><span class="p">],</span>
+<span class="w">    </span><span class="nx">locatorProtocols</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="s1">&#39;tcp&#39;</span><span class="p">],</span>
+<span class="p">});</span>
+<span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">w</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">workloads</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">w</span><span class="p">.</span><span class="nx">id</span><span class="p">,</span><span class="w"> </span><span class="nx">w</span><span class="p">.</span><span class="nx">name</span><span class="p">,</span><span class="w"> </span><span class="nx">w</span><span class="p">.</span><span class="nx">locators</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">l</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">l</span><span class="p">.</span><span class="nx">url</span><span class="p">));</span>
+<span class="p">}</span>
+
+<span class="c1">// Get one workload by hostname or ID</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">workload</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">runtime</span><span class="p">.</span><span class="nx">getWorkload</span><span class="p">({</span><span class="w"> </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="nx">workloads</span><span class="p">[</span><span class="mf">0</span><span class="p">].</span><span class="nx">id</span><span class="w"> </span><span class="p">});</span>
 </code></pre></div>
 <h3 id="signing-and-verification">Signing and verification</h3>
 <div class="highlight"><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">create</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s1">&#39;@bufbuild/protobuf&#39;</span><span class="p">;</span>
