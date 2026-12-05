@@ -12,7 +12,6 @@ import (
 	"github.com/agntcy/dir-importer/config"
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
 	"github.com/agntcy/dir-importer/enricher/toolhost"
-	"github.com/agntcy/dir-importer/transformer"
 	clientconfig "github.com/agntcy/dir/client/config"
 	"github.com/agntcy/dir/utils/extractor"
 	"github.com/spf13/pflag"
@@ -87,11 +86,25 @@ type taxonomyEntry struct {
 func (o *options) loadConfig(flags *pflag.FlagSet) error {
 	fileHasEnricher := false
 
+	var (
+		fileStatic    *enricherconfig.StaticConfig
+		fileExtractor *extractorEnricherFileConfig
+	)
+
 	// SchemaVersion comes only from the config file (below) and is not flag-backed,
 	// so flag resets never clear it. Reset it up front so a prior in-process
 	// invocation — the e2e suite reuses this command's package-level options —
 	// cannot leak its value into this run and stamp records with the wrong version.
 	o.SchemaVersion = ""
+
+	// The same applies to the state a previous invocation left behind: the
+	// enricher, the resolved extractor and the auto-provision marker are not
+	// flag-backed either, so none of them may leak into this run (for example a
+	// stale needsAutoProvision into a --mode static run).
+	o.needsAutoProvision = false
+	o.extractorCloser = nil
+	o.Enricher = enricherconfig.Config{}
+	o.mergedSkills, o.mergedDomains = nil, nil
 
 	configFile := o.ConfigFile
 	if configFile == "" {
@@ -99,66 +112,11 @@ func (o *options) loadConfig(flags *pflag.FlagSet) error {
 	}
 
 	if configFile != "" {
-		fc, err := parseConfigFile(configFile)
+		var err error
+
+		fileStatic, fileExtractor, fileHasEnricher, err = o.applyFileAndRestoreFlags(flags, configFile)
 		if err != nil {
 			return err
-		}
-
-		fileHasEnricher = fc.Enricher.LLM != nil || fc.Enricher.Static != nil || fc.Enricher.Extractor != nil
-
-		// The flags share storage with the config.Config fields, so applying the
-		// file config below overwrites any flag value. Snapshot the explicitly-set
-		// flags first, then restore them afterwards so flags stay above the file.
-		scalarFlags := map[string]string{}
-
-		flags.Visit(func(f *pflag.Flag) {
-			if f.Name == "filter" {
-				return
-			}
-
-			scalarFlags[f.Name] = f.Value.String()
-		})
-
-		var flagFilters map[string]string
-		if flags.Changed("filter") {
-			flagFilters = maps.Clone(o.Filters)
-		}
-
-		applyFileConfig(fc, &o.Config)
-
-		for name, value := range scalarFlags {
-			_ = flags.Set(name, value)
-		}
-
-		if flagFilters != nil {
-			o.Filters = flagFilters
-		}
-
-		// Extractor enricher needs a live SDK instance; load it after all file
-		// config is applied and flags are restored.
-		if fc.Enricher.Extractor != nil {
-			ext, loadErr := loadExtractorFromConfig(fc.Enricher.Extractor)
-			if loadErr != nil {
-				return fmt.Errorf("extractor enricher: %w", loadErr)
-			}
-
-			// The caller owns the resolved extractor; close it (releasing a remote
-			// gRPC connection, if any) when the import finishes.
-			o.extractorCloser = ext
-
-			// Scope the extractor to the same OASF version the transformer stamps on
-			// the record (its schema_version, defaulting to transformer.DefaultSchemaVersion
-			// when unset) so the assigned classes validate against the record's schema.
-			schemaVersion := o.SchemaVersion
-			if schemaVersion == "" {
-				schemaVersion = transformer.DefaultSchemaVersion
-			}
-
-			o.Enricher = enricherconfig.Config{
-				Extractor: &enricherconfig.ExtractorConfig{
-					Extractor: &oasfExtractorAdapter{ext: ext, schemaVersion: schemaVersion},
-				},
-			}
 		}
 	}
 
@@ -168,18 +126,102 @@ func (o *options) loadConfig(flags *pflag.FlagSet) error {
 		o.Type = config.ImportType(o.TypeFlag)
 	}
 
-	// Default to LLM enrichment with the built-in tool host when no enricher
-	// method was provided via the config file.
-	if !fileHasEnricher {
-		o.Enricher = enricherconfig.Config{
-			LLM: &enricherconfig.LLMConfig{
-				ToolHost:          defaultToolHostConfig(),
-				RequestsPerMinute: enricherconfig.DefaultRequestsPerMinute,
-			},
-		}
+	if err := o.applyInlineSettings(flags, fileHasEnricher, fileStatic, fileExtractor); err != nil {
+		return err
 	}
 
 	return nil
+}
+
+// applyFileAndRestoreFlags loads the YAML config, then puts explicitly-set
+// flags back so they stay above the file. The flags share storage with the
+// config.Config fields, so applying the file would otherwise overwrite them.
+//
+// The extractor enricher is only returned, not resolved: resolving it loads the
+// model (or dials a remote server), which --mode static and --mode llm never
+// need. configureAutoEnricher resolves it once the mode is known.
+func (o *options) applyFileAndRestoreFlags(flags *pflag.FlagSet, configFile string) (*enricherconfig.StaticConfig, *extractorEnricherFileConfig, bool, error) {
+	fc, err := parseConfigFile(configFile)
+	if err != nil {
+		return nil, nil, false, err
+	}
+
+	fileHasEnricher := fc.Enricher.LLM != nil || fc.Enricher.Static != nil || fc.Enricher.Extractor != nil
+	snap := snapshotFlagOverrides(flags, o)
+
+	applyFileConfig(fc, &o.Config)
+	fileStatic := o.Enricher.Static
+
+	snap.restore(flags, o)
+
+	return fileStatic, fc.Enricher.Extractor, fileHasEnricher, nil
+}
+
+type flagOverrides struct {
+	scalars map[string]string
+	filters map[string]string
+	skills  []string
+	domains []string
+	modules []string
+	authors []string
+	mode    string
+	has     map[string]bool
+}
+
+func snapshotFlagOverrides(flags *pflag.FlagSet, o *options) flagOverrides {
+	arrayFlags := map[string]struct{}{"filter": {}, "skill": {}, "domain": {}, "module": {}, "author": {}, "mode": {}}
+	snap := flagOverrides{scalars: map[string]string{}, has: map[string]bool{}}
+
+	flags.Visit(func(f *pflag.Flag) {
+		if _, skip := arrayFlags[f.Name]; skip {
+			return
+		}
+
+		snap.scalars[f.Name] = f.Value.String()
+	})
+
+	if flags.Changed("filter") {
+		snap.filters = maps.Clone(o.Filters)
+	}
+
+	snap.skills, snap.domains, snap.modules, snap.authors = o.Skills, o.Domains, o.Modules, o.Authors
+	snap.mode = o.Mode
+
+	for _, name := range []string{"skill", "domain", "module", "author", "mode"} {
+		snap.has[name] = flags.Changed(name)
+	}
+
+	return snap
+}
+
+func (s flagOverrides) restore(flags *pflag.FlagSet, o *options) {
+	for name, value := range s.scalars {
+		_ = flags.Set(name, value)
+	}
+
+	if s.filters != nil {
+		o.Filters = s.filters
+	}
+
+	if s.has["skill"] {
+		o.Skills = s.skills
+	}
+
+	if s.has["domain"] {
+		o.Domains = s.domains
+	}
+
+	if s.has["module"] {
+		o.Modules = s.modules
+	}
+
+	if s.has["author"] {
+		o.Authors = s.authors
+	}
+
+	if s.has["mode"] {
+		o.Mode = s.mode
+	}
 }
 
 // parseConfigFile reads and decodes the YAML config file into importFileConfig.
