@@ -11,6 +11,10 @@ import (
 	sdk "github.com/agntcy/oasf-sdk/pkg/extractor"
 )
 
+// ErrExtractorNotConfigured is returned by ResolveConfigured when `dirctl init`
+// has not saved an extractor config.
+var ErrExtractorNotConfigured = errors.New("OASF extractor not configured; run `dirctl init` first")
+
 // ResolveConfigured resolves the extractor from the machine-wide config saved by
 // `dirctl init`, returning the Extractor interface. It honors a persisted
 // RemoteAddr (remote backend) and otherwise loads the provisioned local assets.
@@ -22,7 +26,7 @@ func ResolveConfigured(localOpts ...sdk.Option) (extractor.Extractor, error) {
 	}
 
 	if saved == nil {
-		return nil, errors.New("OASF extractor not configured; run `dirctl init` first")
+		return nil, ErrExtractorNotConfigured
 	}
 
 	ext, err := extractor.ResolveExtractor(extractor.Config{

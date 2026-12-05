@@ -25,7 +25,11 @@ func (o *options) ensureAutoExtractor(cmd *cobra.Command) error {
 	}
 
 	if saved != nil && saved.RemoteAddr != "" {
-		return o.reloadAutoExtractor()
+		return o.reloadAutoExtractor(&extractorEnricherFileConfig{
+			OASFUrl:    saved.OASFURL,
+			AssetDir:   saved.AssetDir,
+			RemoteAddr: saved.RemoteAddr,
+		})
 	}
 
 	cfg := extractor.Config{
@@ -42,42 +46,35 @@ func (o *options) ensureAutoExtractor(cmd *cobra.Command) error {
 		}
 	}
 
-	if extractor.IsProvisioned(cfg) {
-		return o.reloadAutoExtractor()
+	provisionNow := !extractor.IsProvisioned(cfg)
+
+	if provisionNow {
+		presenter.Printf(cmd, "Setting up the local model (~89 MB) in %s.\n", cfg.AssetDir)
+
+		if err := extractor.Provision(cmd.Context(), cfg); err != nil {
+			return fmt.Errorf("failed to set up the local model: %w. Run `dirctl init` or retry with --mode static", err)
+		}
 	}
 
-	presenter.Printf(cmd, "Setting up the local model (~89 MB) in %s.\n", cfg.AssetDir)
-
-	if err := extractor.Provision(cmd.Context(), cfg); err != nil {
-		return fmt.Errorf("failed to set up the local model: %w. Run `dirctl init` or retry with --mode static", err)
+	// Save the config after a fresh download, and also when the assets were
+	// already there but nothing was saved, so later commands find them.
+	if provisionNow || saved == nil {
+		if err := clientconfig.SaveExtractor("", &clientconfig.Extractor{
+			OASFURL:  cfg.OASFURL,
+			AssetDir: cfg.AssetDir,
+		}); err != nil {
+			cmd.PrintErrf("warning: could not save the extractor config: %v\n", err)
+		}
 	}
 
-	if err := clientconfig.SaveExtractor("", &clientconfig.Extractor{
-		OASFURL:  cfg.OASFURL,
-		AssetDir: cfg.AssetDir,
-	}); err != nil {
-		cmd.PrintErrf("warning: provisioned the model but could not save its config: %v\n", err)
-	}
-
-	return o.reloadAutoExtractor()
+	// Resolve from the config chosen above, not from the saved file: saving may
+	// have failed, or never have run.
+	return o.reloadAutoExtractor(&extractorEnricherFileConfig{OASFUrl: cfg.OASFURL, AssetDir: cfg.AssetDir})
 }
 
-func (o *options) reloadAutoExtractor() error {
+func (o *options) reloadAutoExtractor(cfg *extractorEnricherFileConfig) error {
 	o.needsAutoProvision = false
 	o.Enricher.Extractor = nil
 
-	if o.extractorCloser != nil {
-		_ = o.extractorCloser.Close()
-		o.extractorCloser = nil
-	}
-
-	if err := o.configureAutoEnricher(o.mergedSkills, o.mergedDomains); err != nil {
-		return err
-	}
-
-	if o.needsAutoProvision {
-		return fmt.Errorf("local model was provisioned but could not be loaded; run `dirctl init` or pass --mode static")
-	}
-
-	return nil
+	return o.configureAutoEnricher(o.mergedSkills, o.mergedDomains, cfg)
 }

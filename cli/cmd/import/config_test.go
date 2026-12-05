@@ -4,6 +4,7 @@
 package importcmd
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,49 @@ func newTestOptions(t *testing.T, args ...string) (*options, *pflag.FlagSet) {
 
 	require.NoError(t, flags.Parse(args))
 
+	// Release any extractor the test resolved.
+	t.Cleanup(o.closeExtractor)
+
 	return o, flags
+}
+
+// TestMain points HOME and XDG_CONFIG_HOME at an empty temp directory for the
+// whole package, so no test reads or writes the developer's ~/.agntcy,
+// ~/.config/dir or model assets (config loading and the extractor both resolve
+// paths from them). Tests that need a home of their own use isolateHome.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "dirctl-import-test-home-")
+	if err != nil {
+		panic(err)
+	}
+
+	for key, value := range map[string]string{
+		"HOME":            home,
+		"USERPROFILE":     home,
+		"XDG_CONFIG_HOME": filepath.Join(home, ".config"),
+	} {
+		if err := os.Setenv(key, value); err != nil {
+			panic(err)
+		}
+	}
+
+	code := m.Run()
+
+	_ = os.RemoveAll(home)
+
+	os.Exit(code)
+}
+
+// isolateHome gives one (non-parallel) test a home of its own.
+func isolateHome(t *testing.T) string {
+	t.Helper()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+
+	return home
 }
 
 func writeConfig(t *testing.T, content string) string {
@@ -218,12 +261,68 @@ enricher:
 	require.NoError(t, o.Enricher.Validate())
 }
 
-// TestReferenceConfigIsValid ensures the committed reference file keeps parsing.
+// referenceWithEnricher returns the committed reference file with the commented
+// `enricher:` section reduced to the single named block (llm, static or
+// extractor) and uncommented.
+func referenceWithEnricher(t *testing.T, block string) string {
+	t.Helper()
+
+	raw, err := os.ReadFile("import.config.yaml")
+	require.NoError(t, err)
+
+	var (
+		out      []string
+		inRegion bool
+		current  string
+		found    bool
+	)
+
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		switch {
+		case line == "# enricher:":
+			inRegion = true
+
+			out = append(out, "enricher:")
+		case inRegion && strings.HasPrefix(line, "schema_version:"):
+			inRegion = false
+
+			out = append(out, line)
+		case !inRegion:
+			out = append(out, line)
+		case strings.HasPrefix(line, "#   # "):
+			// A description comment ends the previous block.
+			current = ""
+		case strings.HasPrefix(line, "#   ") && !strings.HasPrefix(line, "#    "):
+			current = strings.TrimSuffix(strings.TrimPrefix(line, "#   "), ":")
+			if current == block {
+				found = true
+
+				out = append(out, strings.TrimPrefix(line, "# "))
+			}
+		case current == block && strings.HasPrefix(line, "#    "):
+			out = append(out, strings.TrimPrefix(line, "# "))
+		}
+	}
+
+	require.True(t, found, "reference config has no commented %q enricher block", block)
+
+	return strings.Join(out, "\n")
+}
+
+// TestReferenceConfigIsValid ensures the committed reference file keeps parsing,
+// both as shipped (no enricher, so auto) and with the llm block uncommented.
 func TestReferenceConfigIsValid(t *testing.T) {
 	o, flags := newTestOptions(t, "--config", "import.config.yaml")
 	require.NoError(t, o.loadConfig(flags))
 
 	assert.Equal(t, "mcp-registry", string(o.Type))
+	assert.Nil(t, o.Enricher.LLM, "the shipped reference file sets no enricher")
+	assert.Nil(t, o.Enricher.Static)
+	require.NotNil(t, o.Enricher.Extractor, "no enricher means --mode auto")
+
+	o, flags = newTestOptions(t, "--config", writeConfig(t, referenceWithEnricher(t, "llm")))
+	require.NoError(t, o.loadConfig(flags))
+
 	require.NotNil(t, o.Enricher.LLM)
 	assert.Equal(t, "azure:gpt-4o", o.Enricher.LLM.ToolHost.Model)
 
@@ -232,42 +331,21 @@ func TestReferenceConfigIsValid(t *testing.T) {
 	assert.Equal(t, "https://schema.oasf.outshift.com", server.Env["OASF_API_VALIDATION_SCHEMA_URL"])
 }
 
+// TestReferenceExtractorEnricherIsValid uncomments the extractor example. Its
+// remote_addr selects the remote backend, which is dialed lazily.
+func TestReferenceExtractorEnricherIsValid(t *testing.T) {
+	o, flags := newTestOptions(t, "--config", writeConfig(t, referenceWithEnricher(t, "extractor")))
+	require.NoError(t, o.loadConfig(flags))
+
+	require.NotNil(t, o.Enricher.Extractor)
+	assert.Nil(t, o.Enricher.LLM)
+	assert.NotNil(t, o.extractorCloser)
+}
+
 // TestReferenceStaticEnricherIsValid uncomments the static enricher example in
 // the reference file and validates its taxonomy against OASF.
 func TestReferenceStaticEnricherIsValid(t *testing.T) {
-	raw, err := os.ReadFile("import.config.yaml")
-	require.NoError(t, err)
-
-	var (
-		lines    []string
-		inStatic bool
-	)
-
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		switch {
-		case strings.TrimSpace(line) == "# static:":
-			inStatic = true
-			line = "  static:"
-		case inStatic && strings.HasPrefix(line, "  #   "):
-			line = "  " + strings.TrimPrefix(line, "  # ")
-		default:
-			inStatic = false
-		}
-
-		lines = append(lines, line)
-	}
-
-	// Swap the active llm block out so only the static enricher remains.
-	cfg := strings.Join(lines, "\n")
-	start := strings.Index(cfg, "  llm:")
-	end := strings.Index(cfg, "  static:")
-
-	require.NotEqual(t, -1, start)
-	require.Greater(t, end, start)
-
-	path := writeConfig(t, cfg[:start]+cfg[end:])
-
-	o, flags := newTestOptions(t, "--config", path)
+	o, flags := newTestOptions(t, "--config", writeConfig(t, referenceWithEnricher(t, "static")))
 	require.NoError(t, o.loadConfig(flags))
 
 	require.NotNil(t, o.Enricher.Static)
@@ -322,4 +400,105 @@ func validateStaticEnricherAgainstOASF(t *testing.T, static *enricherconfig.Stat
 	valid, errs, _, err := v.ValidateRecord(t.Context(), record)
 	require.NoError(t, err)
 	assert.True(t, valid, "static enricher taxonomy is not valid OASF: %v", errs)
+}
+
+// TestLoadConfigClearsStateFromPreviousRun covers the in-process reuse of the
+// package-level options (the e2e suite runs the command repeatedly): nothing
+// that is not flag-backed may leak from one invocation into the next.
+func TestLoadConfigClearsStateFromPreviousRun(t *testing.T) {
+	o, flags := newTestOptions(t, "--mode", "static", "--type", "mcp-registry", "--url", "https://example.com",
+		"--skill", "a/b", "--domain", "c/d")
+
+	o.needsAutoProvision = true
+	o.extractorCloser = io.NopCloser(strings.NewReader(""))
+	o.Enricher = enricherconfig.Config{
+		LLM: &enricherconfig.LLMConfig{ToolHost: defaultToolHostConfig()},
+	}
+
+	require.NoError(t, o.loadConfig(flags))
+
+	assert.False(t, o.needsAutoProvision, "a stale auto-provision marker must not survive into a --mode static run")
+	assert.Nil(t, o.extractorCloser)
+	assert.Nil(t, o.Enricher.LLM, "a stale LLM config must not survive into a --mode static run")
+	require.NotNil(t, o.Enricher.Static)
+}
+
+// TestFileExtractorIsNotLoadedOutsideAutoMode checks that the extractor section
+// of --config is resolved only when the mode needs it, so --mode static and
+// --mode llm never load the model or dial a server.
+func TestFileExtractorIsNotLoadedOutsideAutoMode(t *testing.T) {
+	cfg := `
+type: mcp-registry
+url: https://registry.example.com/v0.1
+enricher:
+  extractor:
+    asset_dir: ` + filepath.Join(t.TempDir(), "missing-extractor") + `
+`
+
+	for _, args := range [][]string{
+		{"--mode", "static", "--skill", "a/b", "--domain", "c/d"},
+		{"--mode", "llm"},
+		{"--skill", "a/b", "--domain", "c/d"},
+	} {
+		o, flags := newTestOptions(t, append([]string{"--config", writeConfig(t, cfg)}, args...)...)
+		require.NoError(t, o.loadConfig(flags), args)
+		assert.Nil(t, o.extractorCloser, args)
+		assert.False(t, o.needsAutoProvision, args)
+	}
+}
+
+// TestFileExtractorSettingsSurviveInlineFlags checks that an extractor section
+// with explicit settings is used together with inline flags, instead of being
+// replaced by the defaults, and that the file's static ids are kept.
+func TestFileExtractorSettingsSurviveInlineFlags(t *testing.T) {
+	path := writeConfig(t, `
+type: mcp-registry
+url: https://registry.example.com/v0.1
+enricher:
+  static:
+    skills:
+      - name: natural_language_processing/text_completion
+        id: 10201
+  extractor:
+    remote_addr: localhost:1
+`)
+
+	o, flags := newTestOptions(t, "--config", path, "--skill", "extra/skill")
+	require.NoError(t, o.loadConfig(flags))
+
+	require.NotNil(t, o.extractorCloser, "the remote extractor named in the file is used")
+	assert.False(t, o.needsAutoProvision)
+	require.NotNil(t, o.Enricher.Extractor)
+
+	override, ok := o.Enricher.Extractor.Extractor.(*overrideExtractor)
+	require.True(t, ok, "hand-set entries wrap the extractor")
+	assert.Equal(t, []enricherconfig.TaxonomyClass{
+		{Name: "natural_language_processing/text_completion", ID: 10201},
+		{Name: "extra/skill"},
+	}, override.skills)
+	assert.Empty(t, override.domains, "domains are left to the extractor")
+}
+
+// TestLLMModeKeepsStaticEntriesFromConfig checks that skills and domains that
+// come from the config file's static block, not only from flags, replace the
+// LLM's choice in --mode llm, ids included.
+func TestLLMModeKeepsStaticEntriesFromConfig(t *testing.T) {
+	path := writeConfig(t, `
+type: mcp-registry
+url: https://registry.example.com/v0.1
+enricher:
+  static:
+    skills:
+      - name: natural_language_processing/text_completion
+        id: 10201
+`)
+
+	o, flags := newTestOptions(t, "--config", path, "--mode", "llm")
+	require.NoError(t, o.loadConfig(flags))
+
+	require.NotNil(t, o.Enricher.LLM)
+
+	over := o.recordOverlay()
+	assert.Equal(t, []enricherconfig.TaxonomyClass{{Name: "natural_language_processing/text_completion", ID: 10201}}, over.replaceSkills)
+	assert.Nil(t, over.replaceDomains)
 }

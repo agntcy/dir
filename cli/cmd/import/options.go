@@ -52,9 +52,10 @@ type options struct {
 	// is not available yet. runImport provisions it and resolves the extractor.
 	needsAutoProvision bool
 
-	// mergedSkills and mergedDomains are the file static entries plus flag values.
-	mergedSkills  []string
-	mergedDomains []string
+	// mergedSkills and mergedDomains are the file static entries plus flag values,
+	// with the numeric ids from the file kept.
+	mergedSkills  []taxonomyEntryID
+	mergedDomains []taxonomyEntryID
 }
 
 func init() {

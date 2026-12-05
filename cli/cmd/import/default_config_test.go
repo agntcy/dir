@@ -34,9 +34,9 @@ func TestEnsureDefaultConfigWritesOnce(t *testing.T) {
 	assert.Equal(t, "limit: 7\n", string(data))
 }
 
-// TestDefaultConfigUsesLLMEnricher ensures the written default is the reference
-// configuration with the LLM enricher.
-func TestDefaultConfigUsesLLMEnricher(t *testing.T) {
+// TestDefaultConfigSelectsAutoMode ensures the written default sets no enricher,
+// so a run without --config uses --mode auto as documented rather than the LLM.
+func TestDefaultConfigSelectsAutoMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), DefaultConfigFile)
 	require.NoError(t, ensureDefaultConfig(path))
 
@@ -44,12 +44,13 @@ func TestDefaultConfigUsesLLMEnricher(t *testing.T) {
 	o.implicitConfigFile = path
 	require.NoError(t, o.loadConfig(flags))
 
-	require.NotNil(t, o.Enricher.LLM)
+	assert.Nil(t, o.Enricher.LLM)
 	assert.Nil(t, o.Enricher.Static)
+	require.NotNil(t, o.Enricher.Extractor)
+	// Nothing is provisioned in the isolated home, so provisioning is pending.
+	assert.True(t, o.needsAutoProvision)
 	require.NoError(t, o.Enricher.Validate())
 	assert.Equal(t, "1.1.0", o.SchemaVersion)
-	assert.Equal(t, defaultToolHostConfig(), o.Enricher.LLM.ToolHost)
-	assert.Equal(t, 5, o.Enricher.LLM.RequestsPerMinute)
 	assert.Equal(t, "mcp-registry", string(o.Type))
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/agntcy/dir-importer/config"
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
@@ -112,12 +113,12 @@ func (o *options) recordOverlay() recordOverlay {
 
 	// LLM fills both fields; overwrite the ones the user set by hand.
 	if o.Enricher.LLM != nil {
-		if len(o.Skills) > 0 {
-			over.replaceSkills = namesToTaxonomy(o.Skills)
+		if len(o.mergedSkills) > 0 {
+			over.replaceSkills = entriesToTaxonomy(o.mergedSkills)
 		}
 
-		if len(o.Domains) > 0 {
-			over.replaceDomains = namesToTaxonomy(o.Domains)
+		if len(o.mergedDomains) > 0 {
+			over.replaceDomains = entriesToTaxonomy(o.mergedDomains)
 		}
 	}
 
@@ -210,7 +211,37 @@ func appendModules(data *structpb.Struct, modules []map[string]any) error {
 	return nil
 }
 
-func applyOverlayToDryRunDir(dir string, over recordOverlay) error {
+// dryRunFiles maps the <cid>.record.json files in dir to their modification
+// time. A missing directory is empty: the importer creates it.
+func dryRunFiles(dir string) map[string]time.Time {
+	files := map[string]time.Time{}
+
+	if dir == "" {
+		return files
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return files
+	}
+
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".record.json") {
+			continue
+		}
+
+		if info, err := ent.Info(); err == nil {
+			files[ent.Name()] = info.ModTime()
+		}
+	}
+
+	return files
+}
+
+// applyOverlayToDryRunDir applies the overlay to the records this run wrote to
+// dir: files that were not in `before`, or whose modification time changed. A
+// directory that already holds records from an earlier run keeps them untouched.
+func applyOverlayToDryRunDir(dir string, over recordOverlay, before map[string]time.Time) error {
 	if !over.needed() || dir == "" {
 		return nil
 	}
@@ -223,6 +254,12 @@ func applyOverlayToDryRunDir(dir string, over recordOverlay) error {
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".record.json") {
 			continue
+		}
+
+		if prev, seen := before[ent.Name()]; seen {
+			if info, err := ent.Info(); err == nil && info.ModTime().Equal(prev) {
+				continue
+			}
 		}
 
 		path := filepath.Join(dir, ent.Name())
@@ -261,6 +298,10 @@ func overlayDryRunFile(path string, over recordOverlay) error {
 	}
 
 	newCID := rec.GetCid()
+	if newCID == "" {
+		return fmt.Errorf("%s: could not compute the CID of the updated record", path)
+	}
+
 	newPath := filepath.Join(filepath.Dir(path), newCID+".record.json")
 
 	if err := os.WriteFile(newPath, payload, 0o640); err != nil { //nolint:gosec,mnd

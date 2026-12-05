@@ -37,7 +37,8 @@ file directly inside it is imported. The search is not recursive, and a file tha
 fails to parse is reported without stopping the rest of the run.
 
 Without --config, <home>/.agntcy/dir/import.config.yaml is used; it is created from
-the built-in defaults (LLM enricher) on first run so it can be edited.
+the built-in defaults on first run so it can be edited. The defaults set no
+enricher, so skills and domains are filled with --mode auto.
 
 Examples:
   dirctl import --config import.config.yaml
@@ -94,15 +95,10 @@ func runImport(cmd *cobra.Command) error {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
-	if err := opts.ensureAutoExtractor(cmd); err != nil {
-		return err
-	}
-
 	// Release the OASF extractor (and its remote gRPC connection, if any) resolved
-	// for the extractor enricher when the import finishes.
-	if opts.extractorCloser != nil {
-		defer func() { _ = opts.extractorCloser.Close() }()
-	}
+	// for the extractor enricher when the import finishes. It is read at exit
+	// because ensureAutoExtractor may replace it.
+	defer opts.closeExtractor()
 
 	if err := configureSigning(cmd, c); err != nil {
 		return fmt.Errorf("failed to sign record: %w", err)
@@ -112,29 +108,42 @@ func runImport(cmd *cobra.Command) error {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
+	// Only now, with the invocation known to be valid, download the local model.
+	if err := opts.ensureAutoExtractor(cmd); err != nil {
+		return err
+	}
+
 	if err := checkMCPServerInstalled(opts.Enricher); err != nil {
 		return err
 	}
 
-	client := importerClient(c, opts)
+	impClient := importerClient(c, opts)
 
-	importer, err := factory.Create(cmd.Context(), client, opts.Config)
+	importer, err := factory.Create(cmd.Context(), impClient, opts.Config)
 	if err != nil {
 		return fmt.Errorf("failed to create importer: %w", err)
 	}
 
 	var result *types.ImportResult
 
+	var overlayErr error
+
 	if opts.DryRun {
+		before := dryRunFiles(opts.OutputDir)
+
 		result = importer.DryRun(cmd.Context())
-		if err := applyOverlayToDryRunDir(result.OutputDir, opts.recordOverlay()); err != nil {
-			return err
-		}
+		overlayErr = applyOverlayToDryRunDir(result.OutputDir, opts.recordOverlay(), before)
 	} else {
 		result = importer.Run(cmd.Context())
 	}
 
+	// Print the summary first so the importer's own errors are not hidden by an
+	// overlay failure.
 	printSummary(cmd, result)
+
+	if overlayErr != nil {
+		return overlayErr
+	}
 
 	if err := writeImportedCIDs(cmd, result, opts.OutputCIDFile); err != nil {
 		return err

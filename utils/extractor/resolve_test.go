@@ -70,3 +70,17 @@ func TestResolveExtractorNeitherErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "dirctl init")
 }
+
+func TestUnprovisionedErrorsMatchSentinel(t *testing.T) {
+	cfg := Config{AssetDir: t.TempDir()}
+
+	_, err := ResolveExtractor(cfg)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrNotProvisioned)
+	assert.Contains(t, err.Error(), "dirctl init")
+
+	_, err = Load(cfg)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrNotProvisioned)
+	assert.Contains(t, err.Error(), "not provisioned at")
+}

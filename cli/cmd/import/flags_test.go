@@ -5,12 +5,16 @@ package importcmd
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
 	corev1 "github.com/agntcy/dir/api/core/v1"
+	clientconfig "github.com/agntcy/dir/client/config"
+	"github.com/agntcy/dir/utils/extractor"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -166,4 +170,15 @@ func TestOverrideExtractorKeepsHandSetSkills(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []enricherconfig.TaxonomyClass{{Name: "hand/skill"}}, res.Skills)
 	assert.Equal(t, []enricherconfig.TaxonomyClass{{Name: "auto/domain"}}, res.Domains)
+}
+
+func TestIsMissingExtractorUsesSentinelErrors(t *testing.T) {
+	assert.True(t, isMissingExtractor(fmt.Errorf("wrapped: %w", clientconfig.ErrExtractorNotConfigured)))
+	assert.True(t, isMissingExtractor(fmt.Errorf("wrapped: %w", extractor.ErrNotProvisioned)))
+
+	// Text that merely looks similar must not be taken for a missing model: a
+	// failed DNS lookup of a remote extractor, or a missing config file.
+	assert.False(t, isMissingExtractor(errors.New("lookup extractor.example: no such host: not found")))
+	assert.False(t, isMissingExtractor(errors.New("open import.config.yaml: file not found")))
+	assert.False(t, isMissingExtractor(nil))
 }

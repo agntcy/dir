@@ -12,27 +12,29 @@ import (
 
 	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
+	clientconfig "github.com/agntcy/dir/client/config"
 	"github.com/agntcy/dir/utils/extractor"
 	"github.com/spf13/pflag"
 )
 
 // applyInlineSettings applies --mode and the repeatable --skill/--domain/--module
 // flags on top of the file config. Existing --config enrichers keep working
-// unless --mode is given.
-func (o *options) applyInlineSettings(flags *pflag.FlagSet, fileHasEnricher bool, fileStatic *enricherconfig.StaticConfig) error {
+// unless --mode is given. fileExtractor is the file's extractor enricher, if
+// any; it is only resolved when the mode is auto.
+func (o *options) applyInlineSettings(flags *pflag.FlagSet, fileHasEnricher bool, fileStatic *enricherconfig.StaticConfig, fileExtractor *extractorEnricherFileConfig) error {
 	if err := o.parseModules(); err != nil {
 		return err
 	}
 
-	mode, err := o.resolveMode(flags, fileHasEnricher)
+	mode, err := o.resolveMode(flags, fileHasEnricher, fileExtractor != nil)
 	if err != nil {
 		return err
 	}
 
 	skills := mergeEntries(staticSkills(fileStatic), o.Skills)
 	domains := mergeEntries(staticDomains(fileStatic), o.Domains)
-	o.mergedSkills = entryNames(skills)
-	o.mergedDomains = entryNames(domains)
+	o.mergedSkills = skills
+	o.mergedDomains = domains
 
 	// When every taxonomy field the user cares about is set by hand, no
 	// automatic fill is needed — skip the model and the LLM.
@@ -56,7 +58,9 @@ func (o *options) applyInlineSettings(flags *pflag.FlagSet, fileHasEnricher bool
 		o.Enricher.Static = nil
 		o.Enricher.Extractor = nil
 	case modeAuto:
-		if err := o.configureAutoEnricher(entryNames(skills), entryNames(domains)); err != nil {
+		o.Enricher = enricherconfig.Config{}
+
+		if err := o.configureAutoEnricher(skills, domains, fileExtractor); err != nil {
 			return err
 		}
 	}
@@ -64,7 +68,7 @@ func (o *options) applyInlineSettings(flags *pflag.FlagSet, fileHasEnricher bool
 	return nil
 }
 
-func (o *options) resolveMode(flags *pflag.FlagSet, fileHasEnricher bool) (string, error) {
+func (o *options) resolveMode(flags *pflag.FlagSet, fileHasEnricher, fileHasExtractor bool) (string, error) {
 	if flags.Changed("mode") {
 		switch strings.ToLower(strings.TrimSpace(o.Mode)) {
 		case modeAuto, modeLLM, modeStatic:
@@ -78,10 +82,10 @@ func (o *options) resolveMode(flags *pflag.FlagSet, fileHasEnricher bool) (strin
 
 	if fileHasEnricher {
 		switch {
+		case fileHasExtractor:
+			return modeAuto, nil
 		case o.Enricher.Static != nil:
 			return modeStatic, nil
-		case o.Enricher.Extractor != nil:
-			return modeAuto, nil
 		default:
 			return modeLLM, nil
 		}
@@ -90,13 +94,25 @@ func (o *options) resolveMode(flags *pflag.FlagSet, fileHasEnricher bool) (strin
 	return modeAuto, nil
 }
 
-func (o *options) configureAutoEnricher(skills, domains []string) error {
-	ext, err := o.resolveExtractor()
+// configureAutoEnricher sets the extractor enricher. fileCfg is the extractor
+// section of --config, or nil. With no explicit settings the extractor saved by
+// `dirctl init` is used, and when the local model is not there yet the enricher
+// stays pending until runImport provisions it. Explicit settings never fall back:
+// a missing asset directory or an unreachable server is an error.
+func (o *options) configureAutoEnricher(skills, domains []taxonomyEntryID, fileCfg *extractorEnricherFileConfig) error {
+	o.closeExtractor()
+
+	explicit := fileCfg != nil && (fileCfg.OASFUrl != "" || fileCfg.AssetDir != "" || fileCfg.RemoteAddr != "")
+	if fileCfg == nil {
+		fileCfg = &extractorEnricherFileConfig{}
+	}
+
+	ext, err := loadExtractorFromConfig(fileCfg)
 	if err != nil {
 		// The local model is not ready yet: keep a pending enricher so
 		// Validate can pass after runImport provisions it, and so tests can
 		// inspect the chosen mode without downloading assets.
-		if isMissingExtractor(err) {
+		if !explicit && isMissingExtractor(err) {
 			o.needsAutoProvision = true
 			o.Enricher = enricherconfig.Config{
 				Extractor: &enricherconfig.ExtractorConfig{
@@ -108,11 +124,14 @@ func (o *options) configureAutoEnricher(skills, domains []string) error {
 			return nil
 		}
 
-		return err
+		return fmt.Errorf("extractor enricher: %w", err)
 	}
 
 	o.extractorCloser = ext
 
+	// Scope the extractor to the same OASF version the transformer stamps on
+	// the record (its schema_version, defaulting to transformer.DefaultSchemaVersion
+	// when unset) so the assigned classes validate against the record's schema.
 	schemaVersion := o.SchemaVersion
 	if schemaVersion == "" {
 		schemaVersion = defaultSchemaVersion()
@@ -128,7 +147,15 @@ func (o *options) configureAutoEnricher(skills, domains []string) error {
 	return nil
 }
 
-func (o *options) wrapExtractor(skills, domains []string) {
+// closeExtractor releases the extractor resolved earlier, if any.
+func (o *options) closeExtractor() {
+	if o.extractorCloser != nil {
+		_ = o.extractorCloser.Close()
+		o.extractorCloser = nil
+	}
+}
+
+func (o *options) wrapExtractor(skills, domains []taxonomyEntryID) {
 	if o.Enricher.Extractor == nil || o.Enricher.Extractor.Extractor == nil {
 		return
 	}
@@ -139,18 +166,9 @@ func (o *options) wrapExtractor(skills, domains []string) {
 
 	o.Enricher.Extractor.Extractor = &overrideExtractor{
 		inner:   o.Enricher.Extractor.Extractor,
-		skills:  namesToTaxonomy(skills),
-		domains: namesToTaxonomy(domains),
+		skills:  entriesToTaxonomy(skills),
+		domains: entriesToTaxonomy(domains),
 	}
-}
-
-func (o *options) resolveExtractor() (extractor.Extractor, error) {
-	ext, err := loadExtractorFromConfig(&extractorEnricherFileConfig{})
-	if err != nil {
-		return nil, fmt.Errorf("extractor enricher: %w", err)
-	}
-
-	return ext, nil
 }
 
 func (o *options) parseModules() error {
@@ -241,15 +259,6 @@ func mergeEntries(fromFile []taxonomyEntryID, fromFlags []string) []taxonomyEntr
 	return out
 }
 
-func entryNames(entries []taxonomyEntryID) []string {
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name)
-	}
-
-	return names
-}
-
 func staticSkills(cfg *enricherconfig.StaticConfig) []taxonomyEntryID {
 	if cfg == nil {
 		return nil
@@ -294,23 +303,19 @@ func staticConfigFromEntries(skills, domains []taxonomyEntryID) *enricherconfig.
 	return cfg
 }
 
-func namesToTaxonomy(names []string) []enricherconfig.TaxonomyClass {
-	out := make([]enricherconfig.TaxonomyClass, 0, len(names))
-	for _, name := range names {
-		out = append(out, enricherconfig.TaxonomyClass{Name: name})
+// entriesToTaxonomy converts hand-set entries to enricher taxonomy classes,
+// keeping any numeric id.
+func entriesToTaxonomy(entries []taxonomyEntryID) []enricherconfig.TaxonomyClass {
+	out := make([]enricherconfig.TaxonomyClass, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, enricherconfig.TaxonomyClass{Name: e.Name, ID: e.ID})
 	}
 
 	return out
 }
 
+// isMissingExtractor reports whether err means the local extractor has not been
+// set up (as opposed to, say, a failed lookup or an unreadable config file).
 func isMissingExtractor(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	msg := strings.ToLower(err.Error())
-
-	return strings.Contains(msg, "dirctl init") ||
-		strings.Contains(msg, "not provisioned") ||
-		strings.Contains(msg, "not found")
+	return errors.Is(err, extractor.ErrNotProvisioned) || errors.Is(err, clientconfig.ErrExtractorNotConfigured)
 }

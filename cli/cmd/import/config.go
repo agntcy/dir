@@ -12,7 +12,6 @@ import (
 	"github.com/agntcy/dir-importer/config"
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
 	"github.com/agntcy/dir-importer/enricher/toolhost"
-	"github.com/agntcy/dir-importer/transformer"
 	clientconfig "github.com/agntcy/dir/client/config"
 	"github.com/agntcy/dir/utils/extractor"
 	"github.com/spf13/pflag"
@@ -87,13 +86,25 @@ type taxonomyEntry struct {
 func (o *options) loadConfig(flags *pflag.FlagSet) error {
 	fileHasEnricher := false
 
-	var fileStatic *enricherconfig.StaticConfig
+	var (
+		fileStatic    *enricherconfig.StaticConfig
+		fileExtractor *extractorEnricherFileConfig
+	)
 
 	// SchemaVersion comes only from the config file (below) and is not flag-backed,
 	// so flag resets never clear it. Reset it up front so a prior in-process
 	// invocation — the e2e suite reuses this command's package-level options —
 	// cannot leak its value into this run and stamp records with the wrong version.
 	o.SchemaVersion = ""
+
+	// The same applies to the state a previous invocation left behind: the
+	// enricher, the resolved extractor and the auto-provision marker are not
+	// flag-backed either, so none of them may leak into this run (for example a
+	// stale needsAutoProvision into a --mode static run).
+	o.needsAutoProvision = false
+	o.extractorCloser = nil
+	o.Enricher = enricherconfig.Config{}
+	o.mergedSkills, o.mergedDomains = nil, nil
 
 	configFile := o.ConfigFile
 	if configFile == "" {
@@ -103,7 +114,7 @@ func (o *options) loadConfig(flags *pflag.FlagSet) error {
 	if configFile != "" {
 		var err error
 
-		fileStatic, fileHasEnricher, err = o.applyFileAndRestoreFlags(flags, configFile)
+		fileStatic, fileExtractor, fileHasEnricher, err = o.applyFileAndRestoreFlags(flags, configFile)
 		if err != nil {
 			return err
 		}
@@ -115,7 +126,7 @@ func (o *options) loadConfig(flags *pflag.FlagSet) error {
 		o.Type = config.ImportType(o.TypeFlag)
 	}
 
-	if err := o.applyInlineSettings(flags, fileHasEnricher, fileStatic); err != nil {
+	if err := o.applyInlineSettings(flags, fileHasEnricher, fileStatic, fileExtractor); err != nil {
 		return err
 	}
 
@@ -125,10 +136,14 @@ func (o *options) loadConfig(flags *pflag.FlagSet) error {
 // applyFileAndRestoreFlags loads the YAML config, then puts explicitly-set
 // flags back so they stay above the file. The flags share storage with the
 // config.Config fields, so applying the file would otherwise overwrite them.
-func (o *options) applyFileAndRestoreFlags(flags *pflag.FlagSet, configFile string) (*enricherconfig.StaticConfig, bool, error) {
+//
+// The extractor enricher is only returned, not resolved: resolving it loads the
+// model (or dials a remote server), which --mode static and --mode llm never
+// need. configureAutoEnricher resolves it once the mode is known.
+func (o *options) applyFileAndRestoreFlags(flags *pflag.FlagSet, configFile string) (*enricherconfig.StaticConfig, *extractorEnricherFileConfig, bool, error) {
 	fc, err := parseConfigFile(configFile)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 
 	fileHasEnricher := fc.Enricher.LLM != nil || fc.Enricher.Static != nil || fc.Enricher.Extractor != nil
@@ -139,15 +154,7 @@ func (o *options) applyFileAndRestoreFlags(flags *pflag.FlagSet, configFile stri
 
 	snap.restore(flags, o)
 
-	// Extractor enricher needs a live SDK instance; load it after all file
-	// config is applied and flags are restored.
-	if fc.Enricher.Extractor != nil {
-		if err := o.bindExtractorFromFile(fc.Enricher.Extractor); err != nil {
-			return nil, false, err
-		}
-	}
-
-	return fileStatic, fileHasEnricher, nil
+	return fileStatic, fc.Enricher.Extractor, fileHasEnricher, nil
 }
 
 type flagOverrides struct {
@@ -215,33 +222,6 @@ func (s flagOverrides) restore(flags *pflag.FlagSet, o *options) {
 	if s.has["mode"] {
 		o.Mode = s.mode
 	}
-}
-
-func (o *options) bindExtractorFromFile(cfg *extractorEnricherFileConfig) error {
-	ext, loadErr := loadExtractorFromConfig(cfg)
-	if loadErr != nil {
-		return fmt.Errorf("extractor enricher: %w", loadErr)
-	}
-
-	// The caller owns the resolved extractor; close it (releasing a remote
-	// gRPC connection, if any) when the import finishes.
-	o.extractorCloser = ext
-
-	// Scope the extractor to the same OASF version the transformer stamps on
-	// the record (its schema_version, defaulting to transformer.DefaultSchemaVersion
-	// when unset) so the assigned classes validate against the record's schema.
-	schemaVersion := o.SchemaVersion
-	if schemaVersion == "" {
-		schemaVersion = transformer.DefaultSchemaVersion
-	}
-
-	o.Enricher = enricherconfig.Config{
-		Extractor: &enricherconfig.ExtractorConfig{
-			Extractor: &oasfExtractorAdapter{ext: ext, schemaVersion: schemaVersion},
-		},
-	}
-
-	return nil
 }
 
 // parseConfigFile reads and decodes the YAML config file into importFileConfig.
