@@ -108,22 +108,51 @@ func TestParseModuleFlagJSONAndFile(t *testing.T) {
 	assert.Contains(t, err.Error(), "name")
 }
 
-func TestAppendModulesReplacesSameName(t *testing.T) {
+func TestAppendModulesRejectsSameName(t *testing.T) {
 	data, err := structpb.NewStruct(map[string]any{
 		"modules": []any{map[string]any{"name": "external/platform", "data": map[string]any{"owner": "old"}}},
 	})
 	require.NoError(t, err)
 
+	err = appendModules(data, []map[string]any{
+		{"name": "external/audit", "data": map[string]any{"ok": true}},
+		{"name": "external/platform", "data": map[string]any{"owner": "alice@example.com"}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `module "external/platform" already exists`)
+
+	// the record keeps the module the importer generated
+	list := data.GetFields()["modules"].GetListValue().GetValues()
+	require.Len(t, list, 1)
+	assert.Equal(t, "old", list[0].GetStructValue().GetFields()["data"].GetStructValue().GetFields()["owner"].GetStringValue())
+}
+
+func TestAppendModulesRejectsRepeatedFlagName(t *testing.T) {
+	data, err := structpb.NewStruct(map[string]any{})
+	require.NoError(t, err)
+
+	err = appendModules(data, []map[string]any{
+		{"name": "external/audit", "data": map[string]any{"ok": true}},
+		{"name": "external/audit", "data": map[string]any{"ok": false}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `module "external/audit" already exists`)
+}
+
+func TestAppendModulesAppendsNewModules(t *testing.T) {
+	data, err := structpb.NewStruct(map[string]any{
+		"modules": []any{map[string]any{"name": "integration/mcp"}},
+	})
+	require.NoError(t, err)
+
 	require.NoError(t, appendModules(data, []map[string]any{
 		{"name": "external/platform", "data": map[string]any{"owner": "alice@example.com"}},
-		{"name": "external/audit", "data": map[string]any{"ok": true}},
 	}))
 
 	list := data.GetFields()["modules"].GetListValue().GetValues()
 	require.Len(t, list, 2)
-	assert.Equal(t, "external/platform", list[0].GetStructValue().GetFields()["name"].GetStringValue())
-	assert.Equal(t, "alice@example.com", list[0].GetStructValue().GetFields()["data"].GetStructValue().GetFields()["owner"].GetStringValue())
-	assert.Equal(t, "external/audit", list[1].GetStructValue().GetFields()["name"].GetStringValue())
+	assert.Equal(t, "integration/mcp", list[0].GetStructValue().GetFields()["name"].GetStringValue())
+	assert.Equal(t, "external/platform", list[1].GetStructValue().GetFields()["name"].GetStringValue())
 }
 
 func TestRecordOverlayReplacesSkillsAndAppendsModules(t *testing.T) {

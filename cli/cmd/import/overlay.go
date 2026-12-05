@@ -173,16 +173,16 @@ func nameIDList(entries []enricherconfig.TaxonomyClass) *structpb.Value {
 }
 
 func appendModules(data *structpb.Struct, modules []map[string]any) error {
-	existing := map[string]int{}
+	existing := map[string]struct{}{}
 	list := &structpb.ListValue{}
 
 	if cur, ok := data.GetFields()["modules"]; ok && cur.GetListValue() != nil {
 		list.Values = append(list.Values, cur.GetListValue().GetValues()...)
 
-		for i, v := range list.GetValues() {
+		for _, v := range list.GetValues() {
 			name := v.GetStructValue().GetFields()["name"].GetStringValue()
 			if name != "" {
-				existing[name] = i
+				existing[name] = struct{}{}
 			}
 		}
 	}
@@ -196,13 +196,12 @@ func appendModules(data *structpb.Struct, modules []map[string]any) error {
 		name, _ := mod["name"].(string)
 		val := structpb.NewStructValue(st)
 
-		if i, ok := existing[name]; ok {
-			list.Values[i] = val
-
-			continue
+		if _, ok := existing[name]; ok {
+			return fmt.Errorf("module %q already exists on the record; --module only adds modules the importer did not generate", name)
 		}
 
-		existing[name] = len(list.GetValues())
+		existing[name] = struct{}{}
+
 		list.Values = append(list.Values, val)
 	}
 

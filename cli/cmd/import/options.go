@@ -77,7 +77,7 @@ func addImportFlags(fs *pflag.FlagSet, o *options) {
 	fs.StringVar(&o.Mode, "mode", "", "How skills and domains are filled: auto (local model), llm, or static (only values set by hand). Default: auto when no enricher is set in --config")
 	fs.StringArrayVar(&o.Skills, "skill", nil, "OASF skill name to set on every record (repeatable; no numeric id required)")
 	fs.StringArrayVar(&o.Domains, "domain", nil, "OASF domain name to set on every record (repeatable; no numeric id required)")
-	fs.StringArrayVar(&o.Modules, "module", nil, "Module to append: inline JSON object, or @path/to/module.json (repeatable)")
+	fs.StringArrayVar(&o.Modules, "module", nil, "Module to append: inline JSON object, or @path/to/module.json (repeatable; fails if the record already has a module with that name)")
 	fs.StringArrayVar(&o.Authors, "author", nil, "Author string (repeatable; overrides authors derived from the source)")
 
 	fs.BoolVar(&o.Sign, "sign", false, "Sign records after pushing")
