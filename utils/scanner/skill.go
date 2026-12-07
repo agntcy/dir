@@ -38,9 +38,10 @@ type SkillConfig struct {
 	ProcessTimeout time.Duration
 }
 
-// SkillRunner invokes skill-scanner to scan agent skill directories.
-// It reads the skill bundle stored in the record artifact, extracts it to a
-// temporary directory, and runs `skill-scanner scan`.
+// SkillRunner invokes skill-scanner to scan agent skill directories: the
+// agentskills module's artifact and the skill entries of AI Catalog modules.
+// Each skill is extracted to a temporary directory and scanned with
+// `skill-scanner scan`.
 type SkillRunner struct {
 	cfg SkillConfig
 }
@@ -57,37 +58,51 @@ func NewSkillRunner(cfg SkillConfig) *SkillRunner {
 // Name returns the runner name.
 func (r *SkillRunner) Name() string { return "skill" }
 
-// Run extracts the agentskills bundle from the record, writes it to a temporary
-// directory, and runs `skill-scanner scan` against it.
+// Run scans every skill in the record: the agentskills module's bundle and each
+// inline skill entry of an AI Catalog module. Each skill is extracted to a
+// temporary directory and scanned with `skill-scanner scan`.
 func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
-	raw, target := locateSkillArtifact(record)
-	if raw == nil {
-		return oneInvocation(target, &ScanResult{
+	artifacts := locateSkillArtifacts(record)
+	if len(artifacts) == 0 {
+		return oneInvocation("", &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no agentskills module found",
 			FailureReason: FailureArtifactMissing,
 		})
 	}
 
+	targets := make([]string, len(artifacts))
+	for i, artifact := range artifacts {
+		targets[i] = artifact.target
+	}
+
+	return scanTargets(ctx, targets, func(i int) (*ScanResult, error) {
+		return r.scanArtifact(ctx, artifacts[i].raw)
+	})
+}
+
+// scanArtifact runs skill-scanner against one skill: SKILL.md content, or a
+// gzip bundle.
+func (r *SkillRunner) scanArtifact(ctx context.Context, raw []byte) (*ScanResult, error) {
 	tmpDir, err := os.MkdirTemp("", "skill-scan-*")
 	if err != nil {
-		return nil, nil, fmt.Errorf("create temp dir: %w", err)
+		return nil, fmt.Errorf("create temp dir: %w", err)
 	}
 
 	defer os.RemoveAll(tmpDir)
 
 	if err := exportfmt.ExtractSkillBundleArchive(raw, tmpDir); err != nil {
-		return nil, nil, fmt.Errorf("extract skill content: %w", err)
+		return nil, fmt.Errorf("extract skill content: %w", err)
 	}
 
 	rawOutput, err := runSkillScanner(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, tmpDir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("skill-scanner: %w", err)
+		return nil, fmt.Errorf("skill-scanner: %w", err)
 	}
 
 	result, err := parseSkillOutput(rawOutput)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	result.Version = getVersion(r.cfg.CLIPath, "--version")
@@ -100,7 +115,55 @@ func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResu
 		vary(tmpDir).
 		args("--use-behavioral", "--use-trigger", "--detailed", "--format", "json"))
 
-	return oneInvocation(target, result)
+	return result, nil
+}
+
+// skillArtifact is one skill to scan and the target it was read from.
+type skillArtifact struct {
+	target string
+	raw    []byte
+}
+
+// locateSkillArtifacts returns the agentskills module's artifact, followed by
+// the content of each inline skill entry of an AI Catalog module.
+func locateSkillArtifacts(record *corev1.Record) []skillArtifact {
+	var artifacts []skillArtifact
+
+	if raw, target := locateSkillArtifact(record); raw != nil {
+		artifacts = append(artifacts, skillArtifact{target: target, raw: raw})
+	}
+
+	for _, entry := range recordCatalogEntries(record, catalogTypeSkillMD, catalogTypeSkillGzip) {
+		if raw := entrySkillContent(entry); raw != nil {
+			artifacts = append(artifacts, skillArtifact{target: entry.target, raw: raw})
+		}
+	}
+
+	return artifacts
+}
+
+// entrySkillContent returns the skill a catalog entry embeds. Inline data is
+// JSON, so a markdown skill is a string holding SKILL.md, and a gzip bundle is
+// a string holding the base64-encoded archive. Any other shape has no content
+// to scan.
+func entrySkillContent(entry catalogEntry) []byte {
+	content := entry.data.GetStringValue()
+	if content == "" {
+		return nil
+	}
+
+	if entry.entryType != catalogTypeSkillGzip {
+		return []byte(content)
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(content)
+	if err != nil {
+		skillLogger.Warn("failed to base64-decode skill catalog entry", "target", entry.target, "error", err)
+
+		return nil
+	}
+
+	return raw
 }
 
 // skillArtifactBytes finds the agentskills module in the record and returns the

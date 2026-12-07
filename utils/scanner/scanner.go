@@ -275,6 +275,36 @@ func oneInvocation(target string, result *ScanResult) (*ScanResult, []*ScanResul
 	return result, []*ScanResult{result}, nil
 }
 
+// scanTargets runs scan once per target and merges the results. A target
+// whose scan errors becomes a failed invocation, so the other targets still
+// count. An error is returned only when every target errored.
+func scanTargets(ctx context.Context, targets []string, scan func(i int) (*ScanResult, error)) (*ScanResult, []*ScanResult, error) {
+	invocations := make([]*ScanResult, 0, len(targets))
+
+	var errs []error
+
+	for i, target := range targets {
+		result, err := scan(i)
+		if err != nil {
+			errs = append(errs, err)
+			result = &ScanResult{
+				Skipped:       true,
+				SkippedReason: err.Error(),
+				FailureReason: ClassifyError(ctx, err),
+			}
+		}
+
+		result.Target = target
+		invocations = append(invocations, result)
+	}
+
+	if len(errs) == len(targets) {
+		return nil, nil, errors.Join(errs...)
+	}
+
+	return merge(invocations), invocations, nil
+}
+
 // scanArgPlaceholder stands in for a per-invocation value in a stored scanner
 // command: a temporary path, or the endpoint URL.
 const scanArgPlaceholder = "%s"
