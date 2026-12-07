@@ -37,13 +37,20 @@ func NewTask(config Config, db types.DatabaseAPI, store types.StoreAPI, refStore
 	runners := []scanner.Runner{
 		scanner.NewMCPRunner(scanner.MCPConfig{
 			CLIPath:                config.GetMCPCLIPath(),
+			ProcessTimeout:         config.GetProcessTimeout(),
 			DisableEndpointScan:    config.DisableEndpointScan,
 			AllowPrivateEndpoints:  config.AllowPrivateEndpoints,
 			AllowInsecureTransport: config.AllowInsecureTransport,
 			MaxEndpointsPerRecord:  config.MaxEndpointsPerRecord,
 		}),
-		scanner.NewSkillRunner(scanner.SkillConfig{CLIPath: config.GetSkillCLIPath()}),
-		scanner.NewA2ARunner(scanner.A2AConfig{CLIPath: config.GetA2ACLIPath()}),
+		scanner.NewSkillRunner(scanner.SkillConfig{
+			CLIPath:        config.GetSkillCLIPath(),
+			ProcessTimeout: config.GetProcessTimeout(),
+		}),
+		scanner.NewA2ARunner(scanner.A2AConfig{
+			CLIPath:        config.GetA2ACLIPath(),
+			ProcessTimeout: config.GetProcessTimeout(),
+		}),
 	}
 
 	// SCANNER_TYPE_UNSPECIFIED is the bucket every third-party scanner lands
@@ -94,12 +101,9 @@ func (t *Task) Run(ctx context.Context) error {
 	var succeeded, failed int
 
 	for _, r := range records {
-		recordCtx, cancel := context.WithTimeout(ctx, t.config.GetRecordTimeout())
-		defer cancel()
-
 		cid := r.GetCid()
 
-		if err := t.scanRecord(recordCtx, cid); err != nil {
+		if err := t.scanRecord(ctx, cid); err != nil {
 			logger.Warn("Scan failed for record", "cid", cid, "error", err)
 
 			failed++

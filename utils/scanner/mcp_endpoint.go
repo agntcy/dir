@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -121,7 +122,7 @@ func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpo
 		args("--analyzers", strings.Join(analyzers, ","), "--raw", subcommand, "--server-url").
 		vary(endpoint)
 
-	rawOutput, err := runMCPScannerEndpoint(ctx, r.cfg.CLIPath, subcommand, endpoint)
+	rawOutput, err := runMCPScannerEndpoint(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, subcommand, endpoint)
 	if err != nil {
 		mcpLogger.Warn("mcp-scanner endpoint subcommand failed, skipping", "subcommand", subcommand, "url", endpoint, "error", err)
 
@@ -223,7 +224,10 @@ func mcpEndpointArgs(subcommand, serverURL string, analyzers []string) []string 
 	}
 }
 
-func runMCPScannerEndpoint(ctx context.Context, cliPath, subcommand, serverURL string) ([]byte, error) {
+func runMCPScannerEndpoint(ctx context.Context, timeout time.Duration, cliPath, subcommand, serverURL string) ([]byte, error) {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	var stdout, stderr bytes.Buffer
 
 	cmd := exec.CommandContext(ctx, cliPath, //nolint:gosec
@@ -235,7 +239,7 @@ func runMCPScannerEndpoint(ctx context.Context, cliPath, subcommand, serverURL s
 	cmd.Env = buildMCPScannerEnv()
 
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("mcp-scanner %s exited with error: %s: %w", subcommand, strings.TrimSpace(stderr.String()), err)
+		return nil, fmt.Errorf("mcp-scanner %s exited with error: %s: %w", subcommand, strings.TrimSpace(stderr.String()), processError(ctx, err))
 	}
 
 	return stdout.Bytes(), nil
