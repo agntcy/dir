@@ -11,9 +11,10 @@ SPDX-License-Identifier: Apache-2.0
 2. Red Hat Inc.
 3. Modular
 4. Infosys
-
 5. Oracle Corp.
 6. Dell Inc.
 7. SourceFuse
 8. GoDaddy
 9. AWS
+10. ProbeLab
+11. Exelab
