@@ -48,7 +48,7 @@ func TestA2ARunner_Run_NilRecord_Skipped(t *testing.T) {
 
 	r := NewA2ARunner(A2AConfig{})
 
-	got, err := r.Run(t.Context(), nil)
+	got, _, err := r.Run(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestA2ARunner_Run_NoA2AModule_Skipped(t *testing.T) {
 		},
 	})
 
-	got, err := r.Run(t.Context(), &corev1.Record{Data: data})
+	got, _, err := r.Run(t.Context(), &corev1.Record{Data: data})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestA2ARunner_Run_NoA2AModule_Skipped(t *testing.T) {
 func TestExtractA2ACard_NilRecord(t *testing.T) {
 	t.Parallel()
 
-	card, ok := extractA2ACard(nil)
+	card, _, ok := extractA2ACard(nil)
 	if ok || card != nil {
 		t.Errorf("nil record should return (nil, false), got (%v, %v)", card, ok)
 	}
@@ -95,7 +95,7 @@ func TestExtractA2ACard_NilRecord(t *testing.T) {
 func TestExtractA2ACard_NoData(t *testing.T) {
 	t.Parallel()
 
-	card, ok := extractA2ACard(&corev1.Record{})
+	card, _, ok := extractA2ACard(&corev1.Record{})
 	if ok || card != nil {
 		t.Errorf("record with no data should return (nil, false), got (%v, %v)", card, ok)
 	}
@@ -121,9 +121,13 @@ func TestExtractA2ACard_Found(t *testing.T) {
 		},
 	})
 
-	card, ok := extractA2ACard(&corev1.Record{Data: data})
+	card, target, ok := extractA2ACard(&corev1.Record{Data: data})
 	if !ok {
 		t.Fatal("expected a card to be found")
+	}
+
+	if target != "/modules/0" {
+		t.Errorf("card target = %q", target)
 	}
 
 	if card["name"] != "burger_seller_agent" {

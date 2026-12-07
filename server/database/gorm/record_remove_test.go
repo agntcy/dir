@@ -40,6 +40,7 @@ func TestRemoveRecord_CascadesForeignKeys(t *testing.T) {
 		&SignatureVerification{},
 		&IdentityClaim{},
 		&ScanReport{},
+		&ScanResult{},
 		&RecordUsageMetrics{},
 	}
 
@@ -100,6 +101,12 @@ func seedRecord(t *testing.T, db *DB, cid, name, signerKey string, now time.Time
 		MaxSeverity: "NONE",
 		Status:      types.ScanStatusCompleted,
 	}, types.DefaultScanSchedule()))
+	require.NoError(t, db.ReplaceScanResults(cid, "MCP", []types.ScanResultObject{
+		&ScanResult{
+			Target: "/modules/0", IsSafe: false, MaxSeverity: "NONE", Status: types.ScanStatusFailed,
+			FailureReason: "endpoint-unreachable", FailureDetail: "refused",
+		},
+	}))
 	require.NoError(t, db.IncrementPullCount(cid))
 }
 

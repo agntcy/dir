@@ -67,6 +67,20 @@ func TestMerge_SinglePassThrough(t *testing.T) {
 	}
 }
 
+func TestHighestSeverity(t *testing.T) {
+	t.Parallel()
+
+	ran := &ScanResult{Findings: []Finding{{Severity: SeverityError, Message: "injection"}}}
+	if ran.HighestSeverity() != "HIGH" || ran.InvocationStatus() != invocationStatusCompleted {
+		t.Errorf("ran severity=%s status=%s", ran.HighestSeverity(), ran.InvocationStatus())
+	}
+
+	skipped := &ScanResult{Skipped: true}
+	if skipped.HighestSeverity() != "NONE" || skipped.InvocationStatus() != invocationStatusFailed {
+		t.Errorf("skipped severity=%s status=%s", skipped.HighestSeverity(), skipped.InvocationStatus())
+	}
+}
+
 func TestMerge_AllSafe(t *testing.T) {
 	t.Parallel()
 
@@ -183,8 +197,8 @@ type stubRunner struct {
 }
 
 func (s *stubRunner) Name() string { return s.name }
-func (s *stubRunner) Run(_ context.Context, _ *corev1.Record) (*ScanResult, error) {
-	return s.result, s.err
+func (s *stubRunner) Run(_ context.Context, _ *corev1.Record) (*ScanResult, []*ScanResult, error) {
+	return s.result, nil, s.err
 }
 
 func newRecord(t *testing.T) *corev1.Record {
@@ -282,5 +296,45 @@ func TestRunAll_OneFailsOtherSucceeds_NoError(t *testing.T) {
 
 	if !got.Safe {
 		t.Error("surviving runner's safe result should win")
+	}
+}
+
+func TestFormatScanCommand(t *testing.T) {
+	t.Parallel()
+
+	got, args := formatScanCommand([]string{
+		"mcp-scanner", "behavioral", "/tmp/mcp-scan/servers/weather", "--output", "/tmp/mcp-scan-out/scan-result.json",
+	}, []int{2, 4})
+	if got != "mcp-scanner behavioral %s --output %s" {
+		t.Errorf("command = %q", got)
+	}
+
+	if len(args) != 2 || args[0] != "/tmp/mcp-scan/servers/weather" || args[1] != "/tmp/mcp-scan-out/scan-result.json" {
+		t.Errorf("args = %q", args)
+	}
+
+	got, args = formatScanCommand([]string{
+		"mcp-scanner", "--analyzers", "yara,readiness", "--raw", "prompts", "--server-url", "https://example.com/a%20b",
+	}, []int{6})
+	if got != "mcp-scanner --analyzers yara,readiness --raw prompts --server-url %s" {
+		t.Errorf("endpoint command = %q", got)
+	}
+
+	if len(args) != 1 || args[0] != "https://example.com/a%20b" {
+		t.Errorf("endpoint args = %q", args)
+	}
+
+	got, args = formatScanCommand([]string{"mcp-scanner", "--server-url", "https://example.com/a%20b"}, nil)
+	if got != "mcp-scanner --server-url https://example.com/a%%20b" {
+		t.Errorf("percent command = %q", got)
+	}
+
+	if len(args) != 0 {
+		t.Errorf("args = %q, want none", args)
+	}
+
+	got, _ = formatScanCommand([]string{"mcp-scanner", "--server-url", "https://example.com/a b"}, nil)
+	if got != "mcp-scanner --server-url 'https://example.com/a b'" {
+		t.Errorf("quoted command = %q", got)
 	}
 }
