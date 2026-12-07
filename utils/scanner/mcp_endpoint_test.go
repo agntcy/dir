@@ -406,7 +406,7 @@ func TestRunMCPScannerEndpoint_Success_ReturnsStdout(t *testing.T) {
 
 	cli := fakeCLIPath(t)
 
-	out, err := runMCPScannerEndpoint(context.Background(), cli, "remote", "https://ok.example.com/mcp")
+	out, err := runMCPScannerEndpoint(context.Background(), 0, cli, "remote", "https://ok.example.com/mcp")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -421,7 +421,7 @@ func TestRunMCPScannerEndpoint_ExecFailure_WrapsStderr(t *testing.T) {
 
 	cli := fakeCLIPath(t)
 
-	_, err := runMCPScannerEndpoint(context.Background(), cli, "remote", "https://fail-exec.example.com/mcp")
+	_, err := runMCPScannerEndpoint(context.Background(), 0, cli, "remote", "https://fail-exec.example.com/mcp")
 	if err == nil {
 		t.Fatal("want an error when the mcp-scanner process exits non-zero")
 	}

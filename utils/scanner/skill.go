@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/api/exportfmt"
@@ -31,6 +32,10 @@ var skillLogger = logging.Logger("utils/scanner/skill")
 type SkillConfig struct {
 	// CLIPath is the path to the skill-scanner binary. Defaults to DefaultSkillCLIPath.
 	CLIPath string
+
+	// ProcessTimeout bounds each skill-scanner process. Zero means no bound
+	// beyond the context passed to Run.
+	ProcessTimeout time.Duration
 }
 
 // SkillRunner invokes skill-scanner to scan agent skill directories.
@@ -75,7 +80,7 @@ func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResu
 		return nil, nil, fmt.Errorf("extract skill content: %w", err)
 	}
 
-	rawOutput, err := runSkillScanner(ctx, r.cfg.CLIPath, tmpDir)
+	rawOutput, err := runSkillScanner(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, tmpDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("skill-scanner: %w", err)
 	}
@@ -148,7 +153,10 @@ func locateSkillArtifact(record *corev1.Record) ([]byte, string) {
 	return nil, ""
 }
 
-func runSkillScanner(ctx context.Context, cliPath, scanDir string) ([]byte, error) {
+func runSkillScanner(ctx context.Context, timeout time.Duration, cliPath, scanDir string) ([]byte, error) {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	var stdout, stderr bytes.Buffer
 
 	cmd := exec.CommandContext(ctx, cliPath, "scan", scanDir,
@@ -164,7 +172,7 @@ func runSkillScanner(ctx context.Context, cliPath, scanDir string) ([]byte, erro
 	if err := cmd.Run(); err != nil {
 		skillLogger.Warn("skill-scanner stderr", "output", strings.TrimSpace(stderr.String()))
 
-		return nil, fmt.Errorf("skill-scanner exited with error: %w", err)
+		return nil, fmt.Errorf("skill-scanner exited with error: %w", processError(ctx, err))
 	}
 
 	return stdout.Bytes(), nil

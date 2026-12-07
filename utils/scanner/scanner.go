@@ -9,10 +9,12 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	securityv1 "github.com/agntcy/dir/api/security/v1"
@@ -155,6 +157,27 @@ func ClassifyError(ctx context.Context, err error) FailureReason {
 	}
 
 	return FailureScannerFailed
+}
+
+// processContext bounds one scanner process by timeout. A zero or negative
+// timeout leaves the process bound only by ctx.
+func processContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+
+	return context.WithTimeout(ctx, timeout)
+}
+
+// processError marks err as a timeout when the process deadline killed the
+// process. The caller classifies with its own context, which has not expired,
+// and a SIGKILL alone reads as a crash.
+func processError(processCtx context.Context, err error) error {
+	if errors.Is(processCtx.Err(), context.DeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
+	}
+
+	return err
 }
 
 // ScanResult is the outcome of running a single runner against a record.

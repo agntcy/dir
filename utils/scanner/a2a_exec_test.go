@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -144,6 +145,30 @@ func TestA2ARunner_Run_ScannerExitError(t *testing.T) {
 	}
 }
 
+// The process deadline, not the caller's context, kills a hung scanner. The
+// error still classifies as a timeout under a context that never expired.
+func TestA2ARunner_Run_ProcessTimeout(t *testing.T) {
+	// Not parallel: uses t.Setenv.
+	t.Setenv("FAKE_A2A_SLEEP", "1m")
+
+	r := NewA2ARunner(A2AConfig{CLIPath: fakeScannerBin(t), ProcessTimeout: 100 * time.Millisecond})
+
+	start := time.Now()
+
+	_, _, err := r.Run(t.Context(), a2aRecordWithCard(t))
+	if err == nil {
+		t.Fatal("a scanner killed by its process timeout should surface an error")
+	}
+
+	if elapsed := time.Since(start); elapsed > 30*time.Second {
+		t.Errorf("Run took %s; the process timeout did not stop the scanner", elapsed)
+	}
+
+	if got := ClassifyError(t.Context(), err); got != FailureScannerTimeout {
+		t.Errorf("ClassifyError = %q, want %q: %v", got, FailureScannerTimeout, err)
+	}
+}
+
 func TestA2ARunner_Run_MissingOutputFile(t *testing.T) {
 	// Not parallel: uses t.Setenv.
 	t.Setenv("FAKE_A2A_NO_FILE", "1")
@@ -183,7 +208,7 @@ func TestRunA2AScanner_WritesOutput(t *testing.T) {
 		t.Fatalf("write card: %v", err)
 	}
 
-	if err := runA2AScanner(t.Context(), bin, cardPath, outputPath); err != nil {
+	if err := runA2AScanner(t.Context(), 0, bin, cardPath, outputPath); err != nil {
 		t.Fatalf("runA2AScanner returned error: %v", err)
 	}
 
@@ -209,7 +234,7 @@ func TestRunA2AScanner_ExitError(t *testing.T) {
 		t.Fatalf("write card: %v", err)
 	}
 
-	if err := runA2AScanner(t.Context(), bin, cardPath, filepath.Join(dir, "out.json")); err == nil {
+	if err := runA2AScanner(t.Context(), 0, bin, cardPath, filepath.Join(dir, "out.json")); err == nil {
 		t.Error("non-zero CLI exit should return an error")
 	}
 }

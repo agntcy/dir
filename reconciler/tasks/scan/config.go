@@ -17,8 +17,9 @@ const (
 	// DefaultTTL is how long a scan result is considered fresh before re-scanning.
 	DefaultTTL = 7 * 24 * time.Hour
 
-	// DefaultRecordTimeout is the per-record timeout for the full scan (clone + scanner binary).
-	DefaultRecordTimeout = 5 * time.Minute
+	// DefaultProcessTimeout bounds each process a scan starts: a git clone, or
+	// one scanner invocation.
+	DefaultProcessTimeout = 5 * time.Minute
 
 	// DefaultMCPCLIPath is the default binary name for the MCP scanner.
 	DefaultMCPCLIPath = "mcp-scanner"
@@ -41,8 +42,10 @@ type Config struct {
 	// TTL is the time-to-live for scan results; records are re-scanned after expiry.
 	TTL time.Duration `json:"ttl,omitempty" mapstructure:"ttl"`
 
-	// RecordTimeout is the timeout for each individual record scan (all runners combined).
-	RecordTimeout time.Duration `json:"record_timeout,omitempty" mapstructure:"record_timeout"`
+	// ProcessTimeout bounds each process a scan starts: a git clone, or one
+	// scanner invocation. A record is not bounded as a whole, so one slow
+	// process cannot use up the time of the processes after it.
+	ProcessTimeout time.Duration `json:"process_timeout,omitempty" mapstructure:"process_timeout"`
 
 	// MCPCLIPath is the path to the mcp-scanner binary.
 	MCPCLIPath string `json:"mcp_cli_path,omitempty" mapstructure:"mcp_cli_path"`
@@ -108,13 +111,13 @@ func (c *Config) GetTTL() time.Duration {
 	return c.TTL
 }
 
-// GetRecordTimeout returns the per-record timeout with default fallback.
-func (c *Config) GetRecordTimeout() time.Duration {
-	if c.RecordTimeout == 0 {
-		return DefaultRecordTimeout
+// GetProcessTimeout returns the per-process timeout with default fallback.
+func (c *Config) GetProcessTimeout() time.Duration {
+	if c.ProcessTimeout == 0 {
+		return DefaultProcessTimeout
 	}
 
-	return c.RecordTimeout
+	return c.ProcessTimeout
 }
 
 // GetMCPCLIPath returns the MCP scanner binary path with default fallback.

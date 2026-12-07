@@ -283,8 +283,8 @@ func LoadConfig() (*Config, error) {
 	_ = v.BindEnv("scan.ttl")
 	v.SetDefault("scan.ttl", scan.DefaultTTL)
 
-	_ = v.BindEnv("scan.record_timeout")
-	v.SetDefault("scan.record_timeout", scan.DefaultRecordTimeout)
+	_ = v.BindEnv("scan.process_timeout")
+	v.SetDefault("scan.process_timeout", scan.DefaultProcessTimeout)
 
 	_ = v.BindEnv("scan.mcp_cli_path")
 	v.SetDefault("scan.mcp_cli_path", scan.DefaultMCPCLIPath)

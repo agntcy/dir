@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/utils/logging"
@@ -27,6 +28,10 @@ var a2aLogger = logging.Logger("utils/scanner/a2a")
 type A2AConfig struct {
 	// CLIPath is the path to the a2a-scanner binary. Defaults to DefaultA2ACLIPath.
 	CLIPath string
+
+	// ProcessTimeout bounds each a2a-scanner process. Zero means no bound
+	// beyond the context passed to Run.
+	ProcessTimeout time.Duration
 }
 
 // A2ARunner invokes a2a-scanner to scan an Agent-to-Agent (A2A) protocol
@@ -79,7 +84,7 @@ func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult
 
 	outputPath := filepath.Join(tmpDir, "scan-result.json")
 
-	if err := runA2AScanner(ctx, r.cfg.CLIPath, cardPath, outputPath); err != nil {
+	if err := runA2AScanner(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, cardPath, outputPath); err != nil {
 		return nil, nil, fmt.Errorf("a2a-scanner: %w", err)
 	}
 
@@ -162,7 +167,10 @@ func getNestedStructValue(s *structpb.Struct, keys ...string) *structpb.Struct {
 	return cur
 }
 
-func runA2AScanner(ctx context.Context, cliPath, cardPath, outputPath string) error {
+func runA2AScanner(ctx context.Context, timeout time.Duration, cliPath, cardPath, outputPath string) error {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	var stdout, stderr bytes.Buffer
 
 	cmd := exec.CommandContext(ctx, cliPath, "scan-card", cardPath,
@@ -176,7 +184,7 @@ func runA2AScanner(ctx context.Context, cliPath, cardPath, outputPath string) er
 	if err := cmd.Run(); err != nil {
 		a2aLogger.Warn("a2a-scanner stderr", "output", strings.TrimSpace(stderr.String()))
 
-		return fmt.Errorf("a2a-scanner exited with error: %w", err)
+		return fmt.Errorf("a2a-scanner exited with error: %w", processError(ctx, err))
 	}
 
 	return nil

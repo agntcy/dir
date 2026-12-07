@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
@@ -30,6 +31,11 @@ var mcpLogger = logging.Logger("utils/scanner/mcp")
 type MCPConfig struct {
 	// CLIPath is the path to the mcp-scanner binary. Defaults to DefaultMCPCLIPath.
 	CLIPath string
+
+	// ProcessTimeout bounds each process the runner starts: the git clone, the
+	// source scan, and every endpoint subcommand. Zero means no bound beyond
+	// the context passed to Run.
+	ProcessTimeout time.Duration
 
 	// DisableEndpointScan turns off the live-endpoint phase, leaving only the
 	// source-code scan. The zero value keeps the phase on. It is worth turning
@@ -141,7 +147,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 
 	defer os.RemoveAll(tmpDir)
 
-	if err := gitClone(ctx, repoURL, tmpDir); err != nil {
+	if err := gitClone(ctx, r.cfg.ProcessTimeout, repoURL, tmpDir); err != nil {
 		mcpLogger.Warn("repository not cloneable, skipping scan", "url", repoURL, "error", err)
 
 		// Not classified more finely: git hides private, deleted, renamed and
@@ -171,7 +177,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 		return nil, fmt.Errorf("resolve absolute path: %w", err)
 	}
 
-	rawOutput, outPath, err := runMCPScanner(ctx, r.cfg.CLIPath, absDir)
+	rawOutput, outPath, err := runMCPScanner(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, absDir)
 	if err != nil {
 		return nil, fmt.Errorf("mcp-scanner: %w", err)
 	}
@@ -265,12 +271,15 @@ func getNestedString(s *structpb.Struct, keys ...string) string {
 	return ""
 }
 
-func gitClone(ctx context.Context, repoURL, dest string) error {
+func gitClone(ctx context.Context, timeout time.Duration, repoURL, dest string) error {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	cmd := exec.CommandContext(ctx, "git", "clone", "--depth=1", repoURL, dest)
 	cmd.Stderr = nil
 
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git clone: %w", err)
+		return fmt.Errorf("git clone: %w", processError(ctx, err))
 	}
 
 	return nil
@@ -289,7 +298,10 @@ func mcpSourceArgs(scanDir, outputPath string) []string {
 	}
 }
 
-func runMCPScanner(ctx context.Context, cliPath, scanDir string) ([]byte, string, error) {
+func runMCPScanner(ctx context.Context, timeout time.Duration, cliPath, scanDir string) ([]byte, string, error) {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	outDir, err := os.MkdirTemp("", "mcp-scan-out-*")
 	if err != nil {
 		return nil, "", fmt.Errorf("create mcp-scanner output dir: %w", err)
@@ -309,7 +321,7 @@ func runMCPScanner(ctx context.Context, cliPath, scanDir string) ([]byte, string
 	if err := cmd.Run(); err != nil {
 		mcpLogger.Warn("mcp-scanner stderr", "output", strings.TrimSpace(stderr.String()))
 
-		return nil, "", fmt.Errorf("mcp-scanner exited with error: %w", err)
+		return nil, "", fmt.Errorf("mcp-scanner exited with error: %w", processError(ctx, err))
 	}
 
 	out, err := os.ReadFile(outPath)
