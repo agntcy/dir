@@ -102,9 +102,10 @@ func (o *options) loadConfig(flags *pflag.FlagSet) error {
 	// flag-backed either, so none of them may leak into this run (for example a
 	// stale needsAutoProvision into a --mode static run).
 	o.needsAutoProvision = false
-	o.extractorCloser = nil
+	// Close a closer left by a previous invocation instead of dropping it.
+	o.closeExtractor()
 	o.Enricher = enricherconfig.Config{}
-	o.mergedSkills, o.mergedDomains = nil, nil
+	o.mergedSkills, o.mergedDomains, o.parsedModules = nil, nil, nil
 
 	configFile := o.ConfigFile
 	if configFile == "" {

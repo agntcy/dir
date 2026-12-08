@@ -76,11 +76,11 @@ func TestUnprovisionedErrorsMatchSentinel(t *testing.T) {
 
 	_, err := ResolveExtractor(cfg)
 	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrNotProvisioned)
+	require.ErrorIs(t, err, ErrNotProvisioned)
 	assert.Contains(t, err.Error(), "dirctl init")
 
 	_, err = Load(cfg)
 	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrNotProvisioned)
+	require.ErrorIs(t, err, ErrNotProvisioned)
 	assert.Contains(t, err.Error(), "not provisioned at")
 }

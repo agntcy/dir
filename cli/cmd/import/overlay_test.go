@@ -11,6 +11,7 @@ import (
 	"time"
 
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
+	"github.com/agntcy/dir-importer/types"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	searchv1 "github.com/agntcy/dir/api/search/v1"
 	"github.com/agntcy/dir/client/streaming"
@@ -110,7 +111,8 @@ func TestOverlayDryRunFileRenamesToNewCID(t *testing.T) {
 	old := writeDryRunRecord(t, dir, rec)
 
 	over := recordOverlay{replaceSkills: []enricherconfig.TaxonomyClass{{Name: "new/skill"}}}
-	require.NoError(t, overlayDryRunFile(old, over))
+	_, err := overlayDryRunFile(old, over)
+	require.NoError(t, err)
 
 	files := dryRunFiles(dir)
 	require.Len(t, files, 1)
@@ -133,7 +135,7 @@ func TestApplyOverlayToDryRunDirLeavesEarlierRecordsAlone(t *testing.T) {
 	fresh := writeDryRunRecord(t, dir, testRecord(t, "example.com/fresh"))
 
 	over := recordOverlay{replaceSkills: []enricherconfig.TaxonomyClass{{Name: "new/skill"}}}
-	require.NoError(t, applyOverlayToDryRunDir(dir, over, before))
+	require.NoError(t, applyOverlayToDryRunDir(dir, over, before, &types.ImportResult{}))
 
 	got, err := os.ReadFile(earlier)
 	require.NoError(t, err, "the earlier record keeps its name")
@@ -155,12 +157,47 @@ func TestApplyOverlayToDryRunDirRewritesFilesTheRunOverwrote(t *testing.T) {
 	require.NoError(t, os.Chtimes(path, future, future))
 
 	over := recordOverlay{replaceSkills: []enricherconfig.TaxonomyClass{{Name: "new/skill"}}}
-	require.NoError(t, applyOverlayToDryRunDir(dir, over, before))
+	require.NoError(t, applyOverlayToDryRunDir(dir, over, before, &types.ImportResult{}))
 
 	_, err := os.Stat(path)
 	assert.True(t, os.IsNotExist(err))
 }
 
 func TestApplyOverlayToDryRunDirNeedsNothingWithoutOverlay(t *testing.T) {
-	require.NoError(t, applyOverlayToDryRunDir(filepath.Join(t.TempDir(), "missing"), recordOverlay{}, nil))
+	require.NoError(t, applyOverlayToDryRunDir(filepath.Join(t.TempDir(), "missing"), recordOverlay{}, nil, &types.ImportResult{}))
+}
+
+// TestApplyOverlayToDryRunDirContinuesAfterAFailure checks that one record whose
+// overlay fails does not stop the others: the failing file is removed, it is
+// counted as failed, and the remaining new files still get the overlay.
+func TestApplyOverlayToDryRunDirContinuesAfterAFailure(t *testing.T) {
+	dir := t.TempDir()
+
+	good1 := writeDryRunRecord(t, dir, testRecord(t, "example.com/good1"))
+	broken := filepath.Join(dir, "broken.record.json")
+	require.NoError(t, os.WriteFile(broken, []byte("{not json"), 0o600))
+	good2 := writeDryRunRecord(t, dir, testRecord(t, "example.com/good2"))
+
+	result := &types.ImportResult{
+		ImportedCount: 3,
+		ImportedCIDs:  []string{"a", "broken", "b"},
+	}
+	over := recordOverlay{replaceSkills: []enricherconfig.TaxonomyClass{{Name: "new/skill"}}}
+
+	err := applyOverlayToDryRunDir(dir, over, nil, result)
+	require.Error(t, err)
+
+	_, statErr := os.Stat(broken)
+	assert.True(t, os.IsNotExist(statErr), "the file whose overlay failed is removed")
+
+	for _, p := range []string{good1, good2} {
+		_, statErr := os.Stat(p)
+		assert.True(t, os.IsNotExist(statErr), "the good files were rewritten under their new CID")
+	}
+
+	assert.Len(t, dryRunFiles(dir), 2, "only the two good records remain")
+	assert.Equal(t, 2, result.ImportedCount)
+	assert.Equal(t, 1, result.FailedCount)
+	require.Len(t, result.Errors, 1)
+	assert.NotContains(t, result.ImportedCIDs, "broken")
 }

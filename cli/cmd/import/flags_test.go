@@ -211,3 +211,35 @@ func TestIsMissingExtractorUsesSentinelErrors(t *testing.T) {
 	assert.False(t, isMissingExtractor(errors.New("open import.config.yaml: file not found")))
 	assert.False(t, isMissingExtractor(nil))
 }
+
+func TestParseModulesRejectsDuplicateNames(t *testing.T) {
+	o, flags := newTestOptions(t,
+		"--module", `{"name":"a"}`,
+		"--module", `{"name":"b"}`,
+		"--module", `{"name":"a"}`)
+
+	err := o.loadConfig(flags)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `module "a" is already given by --module[0]`)
+}
+
+func TestLoadConfigClosesExtractorLeftByPreviousRun(t *testing.T) {
+	o, flags := newTestOptions(t)
+
+	closer := &countingCloser{}
+	o.extractorCloser = closer
+	o.parsedModules = []map[string]any{{"name": "stale"}}
+
+	require.NoError(t, o.loadConfig(flags))
+
+	assert.Equal(t, 1, closer.closed, "a closer left by an earlier invocation is closed")
+	assert.Nil(t, o.parsedModules)
+}
+
+type countingCloser struct{ closed int }
+
+func (c *countingCloser) Close() error {
+	c.closed++
+
+	return nil
+}

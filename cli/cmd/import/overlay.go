@@ -6,6 +6,7 @@ package importcmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/agntcy/dir-importer/config"
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
 	"github.com/agntcy/dir-importer/transformer"
+	"github.com/agntcy/dir-importer/types"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	searchv1 "github.com/agntcy/dir/api/search/v1"
 	"github.com/agntcy/dir/client/streaming"
@@ -240,78 +242,147 @@ func dryRunFiles(dir string) map[string]time.Time {
 // applyOverlayToDryRunDir applies the overlay to the records this run wrote to
 // dir: files that were not in `before`, or whose modification time changed. A
 // directory that already holds records from an earlier run keeps them untouched.
-func applyOverlayToDryRunDir(dir string, over recordOverlay, before map[string]time.Time) error {
+func applyOverlayToDryRunDir(dir string, over recordOverlay, before map[string]time.Time, result *types.ImportResult) error {
 	if !over.needed() || dir == "" {
 		return nil
 	}
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			// The dry run failed before it created the directory; its own errors
+			// are reported by the summary.
+			return nil
+		}
+
 		return fmt.Errorf("read dry-run directory %s: %w", dir, err)
 	}
 
+	var errs []error
+
 	for _, ent := range entries {
-		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".record.json") {
+		if !isNewDryRunRecord(ent, before) {
 			continue
 		}
 
-		if prev, seen := before[ent.Name()]; seen {
-			if info, err := ent.Info(); err == nil && info.ModTime().Equal(prev) {
-				continue
-			}
+		if err := overlayOneDryRunFile(dir, ent.Name(), over, result); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	result.Errors = append(result.Errors, errs...)
+
+	return errors.Join(errs...)
+}
+
+// isNewDryRunRecord reports whether ent is a <cid>.record.json that this run
+// wrote: it was not in before, or its modification time changed.
+func isNewDryRunRecord(ent os.DirEntry, before map[string]time.Time) bool {
+	if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".record.json") {
+		return false
+	}
+
+	if prev, seen := before[ent.Name()]; seen {
+		if info, err := ent.Info(); err == nil && info.ModTime().Equal(prev) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// overlayOneDryRunFile applies the overlay to one dry-run record. If the overlay
+// fails, the file is removed so the directory holds only records with the
+// overlay, and the record is counted as failed like in the live run.
+func overlayOneDryRunFile(dir, name string, over recordOverlay, result *types.ImportResult) error {
+	path := filepath.Join(dir, name)
+	oldCID := strings.TrimSuffix(name, ".record.json")
+
+	newCID, err := overlayDryRunFile(path, over)
+	if err != nil {
+		if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+			err = errors.Join(err, rmErr)
 		}
 
-		path := filepath.Join(dir, ent.Name())
-		if err := overlayDryRunFile(path, over); err != nil {
-			return err
+		result.FailedCount++
+
+		if result.ImportedCount > 0 {
+			result.ImportedCount--
 		}
+
+		result.ImportedCIDs = removeCID(result.ImportedCIDs, oldCID)
+
+		return err
+	}
+
+	if newCID != oldCID {
+		replaceCID(result.ImportedCIDs, oldCID, newCID)
 	}
 
 	return nil
 }
 
-func overlayDryRunFile(path string, over recordOverlay) error {
+func removeCID(cids []string, cid string) []string {
+	out := cids[:0]
+	for _, c := range cids {
+		if c != cid {
+			out = append(out, c)
+		}
+	}
+
+	return out
+}
+
+func replaceCID(cids []string, oldCID, newCID string) {
+	for i, c := range cids {
+		if c == oldCID {
+			cids[i] = newCID
+		}
+	}
+}
+
+func overlayDryRunFile(path string, over recordOverlay) (string, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // Path is inside the import dry-run directory.
 	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
+		return "", fmt.Errorf("read %s: %w", path, err)
 	}
 
 	var obj map[string]any
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+		return "", fmt.Errorf("parse %s: %w", path, err)
 	}
 
 	data, err := structpb.NewStruct(obj)
 	if err != nil {
-		return fmt.Errorf("struct %s: %w", path, err)
+		return "", fmt.Errorf("struct %s: %w", path, err)
 	}
 
 	rec := &corev1.Record{Data: data}
 	if err := over.apply(rec); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return "", fmt.Errorf("%s: %w", path, err)
 	}
 
 	payload, err := rec.GetData().MarshalJSON()
 	if err != nil {
-		return fmt.Errorf("encode %s: %w", path, err)
+		return "", fmt.Errorf("encode %s: %w", path, err)
 	}
 
 	newCID := rec.GetCid()
 	if newCID == "" {
-		return fmt.Errorf("%s: could not compute the CID of the updated record", path)
+		return "", fmt.Errorf("%s: could not compute the CID of the updated record", path)
 	}
 
 	newPath := filepath.Join(filepath.Dir(path), newCID+".record.json")
 
 	if err := os.WriteFile(newPath, payload, 0o640); err != nil { //nolint:gosec,mnd
-		return fmt.Errorf("write %s: %w", newPath, err)
+		return "", fmt.Errorf("write %s: %w", newPath, err)
 	}
 
 	if newPath != path {
 		if err := os.Remove(path); err != nil {
-			return fmt.Errorf("replace %s: %w", path, err)
+			return "", fmt.Errorf("replace %s: %w", path, err)
 		}
 	}
 
-	return nil
+	return newCID, nil
 }

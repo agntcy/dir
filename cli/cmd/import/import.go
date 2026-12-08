@@ -132,7 +132,7 @@ func runImport(cmd *cobra.Command) error {
 		before := dryRunFiles(opts.OutputDir)
 
 		result = importer.DryRun(cmd.Context())
-		overlayErr = applyOverlayToDryRunDir(result.OutputDir, opts.recordOverlay(), before)
+		overlayErr = applyOverlayToDryRunDir(result.OutputDir, opts.recordOverlay(), before, result)
 	} else {
 		result = importer.Run(cmd.Context())
 	}

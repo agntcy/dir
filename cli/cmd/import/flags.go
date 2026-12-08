@@ -173,12 +173,21 @@ func (o *options) wrapExtractor(skills, domains []taxonomyEntryID) {
 
 func (o *options) parseModules() error {
 	o.parsedModules = nil
+	seen := map[string]int{}
 
 	for i, raw := range o.Modules {
 		mod, err := parseModuleFlag(raw)
 		if err != nil {
 			return fmt.Errorf("--module[%d]: %w", i, err)
 		}
+
+		name, _ := mod["name"].(string)
+
+		if first, dup := seen[name]; dup {
+			return fmt.Errorf("--module[%d]: module %q is already given by --module[%d]", i, name, first)
+		}
+
+		seen[name] = i
 
 		o.parsedModules = append(o.parsedModules, mod)
 	}
