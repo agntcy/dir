@@ -1,10 +1,21 @@
 import type { CatalogEntry, ScanManifest, SubEntry, ExportFormat, UsageMetrics, TrustStatus } from './types';
 import { TRUST_STATUS_METADATA_KEY } from './types';
 
-export function getScanManifest(aicard: CatalogEntry): ScanManifest | null {
-	const sm = aicard.extensions?.['org.agntcy.dir.security.v1.ScanResult'] as ScanManifest | undefined;
+const SCAN_RESULT_EXTENSION_KEY = 'org.agntcy.dir.security.v1.ScanResult';
+
+function readScanManifest(extensions: Record<string, unknown> | undefined): ScanManifest | null {
+	const sm = extensions?.[SCAN_RESULT_EXTENSION_KEY] as ScanManifest | undefined;
 	if (!sm || !Array.isArray(sm.reports) || sm.reports.length === 0) return null;
 	return sm;
+}
+
+export function getScanManifest(aicard: CatalogEntry): ScanManifest | null {
+	return readScanManifest(aicard.extensions);
+}
+
+/** The registry's scan of one AI Catalog entry, or null when it was not scanned. */
+export function getEntryScanManifest(entry: SubEntry): ScanManifest | null {
+	return readScanManifest(entry.extensions);
 }
 
 export function hasScanManifest(aicard: CatalogEntry): boolean {

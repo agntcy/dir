@@ -52,6 +52,8 @@ type ScanResult struct {
 
 var _ types.ScanResultObject = (*ScanResult)(nil)
 
+func (s *ScanResult) GetScannerType() string   { return s.ScannerType }
+func (s *ScanResult) GetUpdatedAt() time.Time  { return s.UpdatedAt }
 func (s *ScanResult) GetTarget() string        { return s.Target }
 func (s *ScanResult) GetIsSafe() bool          { return s.IsSafe }
 func (s *ScanResult) GetMaxSeverity() string   { return s.MaxSeverity }

@@ -4,7 +4,9 @@
 package gorm
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -110,7 +112,10 @@ func (d *DB) GetCatalogEntries(opts ...types.CatalogQueryOption) ([]*catalogv1.C
 		Preload("IdentityClaims", "role = ?", types.ClaimRoleOwner).
 		// A failed row records why the scan could not run, not a verdict, so it
 		// is withheld from the projection to keep the badge a scan result.
-		Preload("ScanReports", "status IN ?", types.ScannedStatuses())
+		Preload("ScanReports", "status IN ?", types.ScannedStatuses()).
+		// Failed rows stay: an entry's manifest tells a failed scan apart from
+		// one that never ran.
+		Preload("ScanResults", "target LIKE ?", "%/entries/%")
 
 	records, hasMore, err := d.pageRecords(query, &recordCfg, applyCatalogOrder,
 		"Modules", "Skills", "Domains", "Annotations", "Signatures")
@@ -121,9 +126,14 @@ func (d *DB) GetCatalogEntries(opts ...types.CatalogQueryOption) ([]*catalogv1.C
 	entries := make([]*catalogv1.CatalogEntry, 0, len(records))
 
 	for i := range records {
+		// Scan results locate an entry by the module's position in the record,
+		// and the preload does not order the module rows.
+		slices.SortFunc(records[i].Modules, func(a, b Module) int { return cmp.Compare(a.ID, b.ID) })
+
 		opts := []catalogv1.ConvertOption{
 			catalogv1.WithSignatures(convertSignatures(records[i].Signatures)),
 			catalogv1.WithScanReports(convertScanReports(records[i].ScanReports)),
+			catalogv1.WithEntryScanResults(convertScanResults(records[i].ScanResults)),
 			catalogv1.WithTrustStatus(deriveTrustStatus(&records[i])),
 		}
 
@@ -323,6 +333,15 @@ func convertScanReports(reports []ScanReport) []catalogv1.ScanReportSummary {
 	}
 
 	return result
+}
+
+func convertScanResults(results []ScanResult) []catalogv1.EntryScanResult {
+	converted := make([]catalogv1.EntryScanResult, len(results))
+	for i := range results {
+		converted[i] = &results[i]
+	}
+
+	return converted
 }
 
 func deriveTrustStatus(record *Record) catalogv1.TrustStatus {
