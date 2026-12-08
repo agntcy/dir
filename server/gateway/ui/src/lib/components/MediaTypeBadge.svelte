@@ -1,16 +1,13 @@
 <script lang="ts">
+	import { mediaTypeLabel } from '#lib/utils.ts';
+
 	interface Props {
 		type: string;
 	}
 
 	let { type }: Props = $props();
 
-	let label = $derived(
-		type.includes('a2a') ? 'A2A' :
-		type.includes('mcp') ? 'MCP' :
-		type.includes('agent-skills') ? 'SKILL' :
-		type.split('/').pop()?.split('+')[0] || type
-	);
+	let label = $derived(mediaTypeLabel(type));
 
 	let classes = $derived(
 		type.includes('a2a') ? 'bg-accent-teal text-accent-teal-ink' :
