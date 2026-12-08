@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { getEntryScanManifest } from './utils';
+import { extractEntryTypes, getEntryScanManifest, mediaTypeLabel } from './utils';
+import type { CatalogEntry } from './types';
 
 const key = 'org.agntcy.dir.security.v1.ScanResult';
 
@@ -26,5 +27,26 @@ describe('getEntryScanManifest', () => {
 
 	it('ignores a manifest with no reports', () => {
 		expect(getEntryScanManifest({ extensions: { [key]: { isSafe: true, maxSeverity: 'NONE', reports: [] } } })).toBeNull();
+	});
+});
+
+describe('extractEntryTypes', () => {
+	const catalog = (...types: string[]) =>
+		({ type: 'application/ai-catalog+json', data: { entries: types.map((type) => ({ type })) } }) as unknown as CatalogEntry;
+
+	it('keeps one type per badge label, in first-seen order', () => {
+		const types = extractEntryTypes(
+			catalog('text/markdown', 'text/markdown', 'text/plain', 'application/ai-skill', 'application/ai-skill', 'text/markdown')
+		);
+
+		expect(types).toEqual(['text/markdown', 'text/plain', 'application/ai-skill']);
+	});
+
+	it('merges different types that show the same label', () => {
+		const types = extractEntryTypes(
+			catalog('application/mcp-server-card+json', 'application/mcp-server+json', 'application/agent-skills+md', 'text/markdown; profile="urn:air:agent-skills"')
+		);
+
+		expect(types.map(mediaTypeLabel)).toEqual(['MCP', 'SKILL']);
 	});
 });

@@ -22,9 +22,28 @@ export function hasScanManifest(aicard: CatalogEntry): boolean {
 	return getScanManifest(aicard) !== null;
 }
 
+/** The short name a media type's badge shows, such as "MCP" or "markdown". */
+export function mediaTypeLabel(type: string): string {
+	if (type.includes('a2a')) return 'A2A';
+	if (type.includes('mcp')) return 'MCP';
+	if (type.includes('agent-skills')) return 'SKILL';
+	return type.split('/').pop()?.split('+')[0] || type;
+}
+
+/** The entry types to badge, one per label, in first-seen order. */
 export function extractEntryTypes(aicard: CatalogEntry): string[] {
 	const entries = aicard.data?.entries || [];
-	if (entries.length > 0) return entries.map((e) => e.type || '');
+	if (entries.length > 0) {
+		const labels = new Set<string>();
+		return entries
+			.map((e) => e.type || '')
+			.filter((type) => {
+				const label = mediaTypeLabel(type);
+				if (labels.has(label)) return false;
+				labels.add(label);
+				return true;
+			});
+	}
 	if (aicard.type && aicard.type !== 'application/ai-catalog+json')
 		return [aicard.type];
 	return [];
