@@ -6,17 +6,26 @@ export interface AICardFilterCriteria {
 	scanSafe: boolean; // true = show only records where all scanners report safe
 }
 
+/** completed: every scan ran. partial: some ran. failed: none reached a verdict. */
+export type ScanStatus = 'completed' | 'partial' | 'failed';
+
 export interface ScanReportSummary {
 	scannerType: string;
 	isSafe: boolean;
 	maxSeverity: string;
 	updatedAt?: string;
+	/** Set on the manifests of AI Catalog entries. */
+	status?: ScanStatus;
+	findingCount?: number;
 }
 
 export interface ScanManifest {
 	isSafe: boolean;
 	maxSeverity: string;
 	reports: ScanReportSummary[];
+	/** Set on the manifests of AI Catalog entries; a record's manifest only holds verdicts. */
+	status?: ScanStatus;
+	findingCount?: number;
 }
 
 export interface UsageMetrics {
@@ -102,6 +111,7 @@ export interface SubEntry {
 	type?: string;
 	version?: string;
 	data?: Record<string, unknown>;
+	extensions?: Record<string, unknown>;
 }
 
 export interface SkillManifest {

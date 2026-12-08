@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { CatalogEntry } from '#lib/types.ts';
-	import { extractEntryTypes, extractShortTag, getTrustStatus, getScanManifest, getUsageMetrics, formatDownloads, extractCid, exportFormatForType, extractEntryName, extractEntryVersion } from '#lib/utils.ts';
+	import { extractEntryTypes, extractShortTag, getTrustStatus, getScanManifest, getEntryScanManifest, getUsageMetrics, formatDownloads, extractCid, exportFormatForType, extractEntryName, extractEntryVersion } from '#lib/utils.ts';
 	import MediaTypeBadge from './MediaTypeBadge.svelte';
 	import ScanBadge from './ScanBadge.svelte';
 	import TrustedBadge from './TrustedBadge.svelte';
@@ -20,6 +20,9 @@
 	let cid = $derived(extractCid(aicard.identifier));
 	let entries = $derived(aicard.data?.entries || []);
 	let isSingleModule = $derived(!entries.length && aicard.type !== 'application/ai-catalog+json');
+	// Hidden when nothing on the record was scanned, where every entry would
+	// only read "Not scanned".
+	let showEntryScans = $derived(!!scanManifest || entries.some((e) => getEntryScanManifest(e)));
 	let jsonStr = $derived(JSON.stringify(aicard, null, 2));
 
 	let copied = $state(false);
@@ -100,11 +103,15 @@
 								<th class="pb-2 font-semibold">Name</th>
 								<th class="pb-2 font-semibold">Version</th>
 								<th class="pb-2 font-semibold">Type</th>
+								{#if showEntryScans}
+									<th class="pb-2 font-semibold">Scan</th>
+								{/if}
 								<th class="pb-2 font-semibold text-right">Export</th>
 							</tr>
 						</thead>
 						<tbody>
 						{#each entries as entry}
+							{@const entryScan = getEntryScanManifest(entry)}
 							{@const exp = exportFormatForType(entry.type || '')}
 							{@const name = extractEntryName(entry)}
 							{@const version = extractEntryVersion(entry)}
@@ -113,6 +120,15 @@
 								<td class="py-2 pr-3 text-sm text-ink-strong">{name}</td>
 								<td class="py-2 pr-3 text-sm text-ink-medium">{version}</td>
 								<td class="py-2 pr-3"><MediaTypeBadge type={entry.type || ''} /></td>
+								{#if showEntryScans}
+									<td class="py-2 pr-3">
+										{#if entryScan}
+											<ScanBadge scan={entryScan} />
+										{:else}
+											<span class="text-xs text-ink-weak" title="This entry was not scanned, for example because it references its content by URL">Not scanned</span>
+										{/if}
+									</td>
+								{/if}
 									<td class="py-2 text-right">
 										<a href="/v1/agents/{encodeURIComponent(cid)}/export?format={exp.format}" download={filename}
 											class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-brand-600 bg-brand-200 rounded hover:bg-brand-300 transition">
