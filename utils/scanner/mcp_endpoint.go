@@ -23,22 +23,9 @@ import (
 // every discovered endpoint.
 var endpointSubcommands = []string{"remote", "prompts", "resources", "instructions"}
 
-// DefaultMaxEndpointsPerRecord bounds how many endpoints one record can make
-// the reconciler dial.
-//
-// Validating the destination is not enough on its own: the endpoint list is
-// publisher-controlled and each endpoint costs len(endpointSubcommands)
-// invocations, so an unbounded loop lets one record turn the directory into an
-// amplifier. A record declaring 500 connections would fire 2000 outbound scans
-// at hosts of the publisher's choosing. Eight is well above what a real MCP
-// server declares (stdio plus one or two remote transports) and far below a
-// useful amplification factor.
-const DefaultMaxEndpointsPerRecord = 8
-
 // runEndpointScan scans the live MCP endpoints the record declares, merging
 // the findings into one result. Endpoint URLs come from publisher-controlled
-// record data, so the list is capped and each URL is validated before it
-// reaches mcp-scanner.
+// record data, so each URL is validated before it reaches mcp-scanner.
 //
 // This phase never returns an error: an unreachable endpoint, an auth failure,
 // or a rejected URL is recorded as a skipped invocation with a warning logged,
@@ -53,23 +40,6 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 		}
 
 		return skipped, []*ScanResult{skipped}
-	}
-
-	maxEndpoints := r.cfg.MaxEndpointsPerRecord
-	if maxEndpoints <= 0 {
-		maxEndpoints = DefaultMaxEndpointsPerRecord
-	}
-
-	var notices []string
-
-	if len(located) > maxEndpoints {
-		mcpLogger.Warn("record declares more MCP endpoints than the per-record cap, truncating",
-			"declared", len(located), "cap", maxEndpoints)
-
-		notices = append(notices, fmt.Sprintf("record declares %d endpoints, scanned the first %d",
-			len(located), maxEndpoints))
-
-		located = located[:maxEndpoints]
 	}
 
 	results := make([]*ScanResult, 0, len(located)*len(endpointSubcommands))
@@ -99,17 +69,7 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 		}
 	}
 
-	result := merge(results)
-
-	// Notices, not SkippedReason. merge propagates SkippedReason only when
-	// every input skipped, so a truncation note written there vanishes as soon
-	// as one endpoint scans successfully - and again when Run merges this
-	// result with the source phase. Notices survive both merges. A Finding
-	// would be wrong for the opposite reason: any finding sets Safe=false, and
-	// reduced coverage is not a security defect.
-	result.Notices = append(result.Notices, notices...)
-
-	return result, results
+	return merge(results), results
 }
 
 // runEndpointSubcommand invokes a single mcp-scanner live-server subcommand
@@ -494,11 +454,9 @@ func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 
 	add := func(target string, conns []remoteConnection) {
 		for _, conn := range conns {
-			// Deduplicate before the cap sees the list. Without this, a record
-			// declaring the same URL eight times stays under the cap and still
-			// produces four requests per copy at a single host, so the cap
-			// would bound list length without bounding what any one victim
-			// receives.
+			// A URL declared more than once is scanned once. Each copy would
+			// otherwise send another len(endpointSubcommands) requests to the
+			// same host.
 			if _, dup := seen[conn.url]; dup {
 				continue
 			}
