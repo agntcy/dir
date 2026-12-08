@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -26,7 +27,7 @@ var endpointSubcommands = []string{"remote", "prompts", "resources", "instructio
 // the reconciler dial.
 //
 // Validating the destination is not enough on its own: the endpoint list is
-// publisher-controlled and each entry costs len(endpointSubcommands)
+// publisher-controlled and each endpoint costs len(endpointSubcommands)
 // invocations, so an unbounded loop lets one record turn the directory into an
 // amplifier. A record declaring 500 connections would fire 2000 outbound scans
 // at hosts of the publisher's choosing. Eight is well above what a real MCP
@@ -40,16 +41,18 @@ const DefaultMaxEndpointsPerRecord = 8
 // reaches mcp-scanner.
 //
 // This phase never returns an error: an unreachable endpoint, an auth failure,
-// or a rejected URL is recorded as a skipped sub-scan with a warning logged,
+// or a rejected URL is recorded as a skipped invocation with a warning logged,
 // so one bad endpoint never blocks the others or the source scan.
-func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) *ScanResult {
-	endpoints := extractEndpoints(record)
-	if len(endpoints) == 0 {
-		return &ScanResult{
+func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult) {
+	located := locateEndpoints(record)
+	if len(located) == 0 {
+		skipped := &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no remote MCP endpoint found",
 			FailureReason: FailureEndpointNotDeclared,
 		}
+
+		return skipped, []*ScanResult{skipped}
 	}
 
 	maxEndpoints := r.cfg.MaxEndpointsPerRecord
@@ -59,33 +62,40 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 
 	var notices []string
 
-	if len(endpoints) > maxEndpoints {
+	if len(located) > maxEndpoints {
 		mcpLogger.Warn("record declares more MCP endpoints than the per-record cap, truncating",
-			"declared", len(endpoints), "cap", maxEndpoints)
+			"declared", len(located), "cap", maxEndpoints)
 
 		notices = append(notices, fmt.Sprintf("record declares %d endpoints, scanned the first %d",
-			len(endpoints), maxEndpoints))
+			len(located), maxEndpoints))
 
-		endpoints = endpoints[:maxEndpoints]
+		located = located[:maxEndpoints]
 	}
 
-	results := make([]*ScanResult, 0, len(endpoints)*len(endpointSubcommands))
+	results := make([]*ScanResult, 0, len(located)*len(endpointSubcommands))
 
-	for _, endpoint := range endpoints {
+	for _, locatedEndpoint := range located {
+		endpoint := locatedEndpoint.url
+		target := locatedEndpoint.target
+
 		if err := validateEndpointURL(endpoint, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport); err != nil {
 			mcpLogger.Warn("rejected MCP endpoint URL, skipping", "url", endpoint, "error", err)
 
-			results = append(results, &ScanResult{
+			skipped := &ScanResult{
+				Target:        target,
 				Skipped:       true,
 				SkippedReason: fmt.Sprintf("%s: %s", endpoint, err),
 				FailureReason: FailureEndpointURLInvalid,
-			})
+			}
+			results = append(results, skipped)
 
 			continue
 		}
 
 		for _, sub := range endpointSubcommands {
-			results = append(results, r.runEndpointSubcommand(ctx, sub, endpoint))
+			got := r.runEndpointSubcommand(ctx, sub, endpoint)
+			got.Target = target
+			results = append(results, got)
 		}
 	}
 
@@ -99,39 +109,52 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 	// reduced coverage is not a security defect.
 	result.Notices = append(result.Notices, notices...)
 
-	return result
+	return result, results
 }
 
 // runEndpointSubcommand invokes a single mcp-scanner live-server subcommand
 // against one endpoint. Any failure is returned as a skipped ScanResult with a
 // warning logged rather than surfaced as an error.
 func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpoint string) *ScanResult {
-	rawOutput, err := runMCPScannerEndpoint(ctx, r.cfg.CLIPath, subcommand, endpoint)
+	analyzers := endpointAnalyzers()
+	invoked := scanInvocation{}.
+		arg(r.cfg.CLIPath).
+		args("--analyzers", strings.Join(analyzers, ","), "--raw", subcommand, "--server-url").
+		vary(endpoint)
+
+	rawOutput, err := runMCPScannerEndpoint(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, subcommand, endpoint)
 	if err != nil {
 		mcpLogger.Warn("mcp-scanner endpoint subcommand failed, skipping", "subcommand", subcommand, "url", endpoint, "error", err)
 
-		return &ScanResult{
+		result := &ScanResult{
 			Skipped:       true,
 			SkippedReason: fmt.Sprintf("%s %s: %s", subcommand, endpoint, err),
 			FailureReason: classifyEndpointError(ctx, err),
 		}
+		result.setInvocation(invoked)
+
+		return result
 	}
 
 	result, err := parseMCPOutput(rawOutput)
 	if err != nil {
 		mcpLogger.Warn("mcp-scanner endpoint subcommand produced unparsable output, skipping", "subcommand", subcommand, "url", endpoint, "error", err)
 
-		return &ScanResult{
+		result := &ScanResult{
 			Skipped:       true,
 			SkippedReason: fmt.Sprintf("%s %s: unparsable output: %s", subcommand, endpoint, err),
 			FailureReason: FailureScannerUnparsable,
 		}
+		result.setInvocation(invoked)
+
+		return result
 	}
 
 	result.Findings = tagFindings(subcommand, endpoint, result.Findings)
 	// The analyzers that ran, not the subcommand that ran them; the subcommand
 	// stays traceable through the finding tags.
 	result.Analyzers = endpointAnalyzers()
+	result.setInvocation(invoked)
 
 	return result
 }
@@ -201,7 +224,10 @@ func mcpEndpointArgs(subcommand, serverURL string, analyzers []string) []string 
 	}
 }
 
-func runMCPScannerEndpoint(ctx context.Context, cliPath, subcommand, serverURL string) ([]byte, error) {
+func runMCPScannerEndpoint(ctx context.Context, timeout time.Duration, cliPath, subcommand, serverURL string) ([]byte, error) {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	var stdout, stderr bytes.Buffer
 
 	cmd := exec.CommandContext(ctx, cliPath, //nolint:gosec
@@ -213,7 +239,7 @@ func runMCPScannerEndpoint(ctx context.Context, cliPath, subcommand, serverURL s
 	cmd.Env = buildMCPScannerEnv()
 
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("mcp-scanner %s exited with error: %s: %w", subcommand, strings.TrimSpace(stderr.String()), err)
+		return nil, fmt.Errorf("mcp-scanner %s exited with error: %s: %w", subcommand, strings.TrimSpace(stderr.String()), processError(ctx, err))
 	}
 
 	return stdout.Bytes(), nil
@@ -437,9 +463,17 @@ func isHexDigits(s string) bool {
 	return true
 }
 
-// extractEndpoints decodes the record and returns the URLs of every
-// remote-capable MCP connection declared across all of the record's modules.
-func extractEndpoints(record *corev1.Record) []string {
+// locatedEndpoint is one remote URL and the target of the module that
+// declared it. The first module to declare a URL is the one scanned. The
+// target names that module. A value nested under that module would extend it.
+type locatedEndpoint struct {
+	url    string
+	target string
+}
+
+// locateEndpoints decodes the record and returns every remote-capable MCP
+// connection, in module order. A repeated URL keeps the first connection.
+func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 	if record == nil {
 		return nil
 	}
@@ -453,25 +487,44 @@ func extractEndpoints(record *corev1.Record) []string {
 		return nil
 	}
 
-	var urls []string
+	var located []locatedEndpoint
 
 	seen := make(map[string]struct{})
 
-	for _, mod := range decoded.GetV1().GetModules() {
-		for _, u := range extractConnectionURLs(mod.GetData()) {
+	for moduleIndex, mod := range decoded.GetV1().GetModules() {
+		for _, conn := range remoteConnections(mod.GetData()) {
 			// Deduplicate before the cap sees the list. Without this, a record
 			// declaring the same URL eight times stays under the cap and still
 			// produces four requests per copy at a single host, so the cap
 			// would bound list length without bounding what any one victim
 			// receives.
-			if _, dup := seen[u]; dup {
+			if _, dup := seen[conn.url]; dup {
 				continue
 			}
 
-			seen[u] = struct{}{}
+			seen[conn.url] = struct{}{}
 
-			urls = append(urls, u)
+			located = append(located, locatedEndpoint{
+				url:    conn.url,
+				target: fmt.Sprintf("/modules/%d", moduleIndex),
+			})
 		}
+	}
+
+	return located
+}
+
+// extractEndpoints decodes the record and returns the URLs of every
+// remote-capable MCP connection declared across all of the record's modules.
+func extractEndpoints(record *corev1.Record) []string {
+	located := locateEndpoints(record)
+	if len(located) == 0 {
+		return nil
+	}
+
+	urls := make([]string, len(located))
+	for i, ep := range located {
+		urls[i] = ep.url
 	}
 
 	return urls
@@ -482,10 +535,15 @@ func extractEndpoints(record *corev1.Record) []string {
 // "streamable-http"). A module's data is itself the OASF mcp_data object, so
 // connections live directly under it. "stdio" connections are local (spawned
 // via command) and have no endpoint to scan.
-func extractConnectionURLs(data *structpb.Struct) []string {
+// remoteConnection is one sse or streamable-http connection.
+type remoteConnection struct {
+	url string
+}
+
+func remoteConnections(data *structpb.Struct) []remoteConnection {
 	conns := data.GetFields()["connections"].GetListValue().GetValues()
 
-	var urls []string
+	var out []remoteConnection
 
 	for _, c := range conns {
 		conn := c.GetStructValue()
@@ -501,8 +559,22 @@ func extractConnectionURLs(data *structpb.Struct) []string {
 
 		// Named u, not url: this file imports net/url.
 		if u := conn.GetFields()["url"].GetStringValue(); u != "" {
-			urls = append(urls, u)
+			out = append(out, remoteConnection{url: u})
 		}
+	}
+
+	return out
+}
+
+func extractConnectionURLs(data *structpb.Struct) []string {
+	conns := remoteConnections(data)
+	if len(conns) == 0 {
+		return nil
+	}
+
+	urls := make([]string, len(conns))
+	for i, conn := range conns {
+		urls[i] = conn.url
 	}
 
 	return urls

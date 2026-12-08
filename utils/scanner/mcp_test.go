@@ -551,7 +551,7 @@ func TestMCPRunner_Run_Success(t *testing.T) {
 
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 
-	got, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), ""))
+	got, _, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), ""))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -581,7 +581,7 @@ func TestMCPRunner_Run_NoLLMConfigured_SourceSkippedNotError(t *testing.T) {
 
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t), DisableEndpointScan: true})
 
-	got, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), ""))
+	got, _, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), ""))
 	if err != nil {
 		t.Fatalf("a missing LLM configuration must not fail the scan: %v", err)
 	}
@@ -602,7 +602,7 @@ func TestMCPRunner_Run_NoLLMConfigured_KeepsEndpointFindings(t *testing.T) {
 
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 
-	got, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), "", "https://ok.example.com/mcp"))
+	got, _, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), "", "https://ok.example.com/mcp"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -630,7 +630,7 @@ func TestMCPRunner_Run_SourceExecFailure_IsError(t *testing.T) {
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t), DisableEndpointScan: true})
 
 	// The subfolder lands in the scan path, which is what the fake CLI matches.
-	_, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), "fail-exec"))
+	_, _, err := r.Run(context.Background(), sourceRecord(t, localGitRepo(t), "fail-exec"))
 	if err == nil {
 		t.Fatal("want an error when mcp-scanner cannot run")
 	}

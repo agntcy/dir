@@ -9,6 +9,7 @@
 //	FAKE_A2A_FAIL=1     exit non-zero (simulate a scanner error)
 //	FAKE_A2A_NO_FILE=1  do not write the --output file (simulate missing output)
 //	FAKE_A2A_OUTPUT=... raw bytes to write to the --output file
+//	FAKE_A2A_SLEEP=...  sleep this long (a Go duration) before scanning
 //
 // It lives under testdata/ so it is excluded from the module build, `go test`,
 // `go vet`, and golangci-lint (all of which skip testdata directories).
@@ -17,6 +18,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 func main() {
@@ -25,6 +27,10 @@ func main() {
 	if len(args) > 0 && args[0] == "--version" {
 		fmt.Fprintln(os.Stdout, "a2a-scanner 9.9.9-test")
 		os.Exit(0)
+	}
+
+	if d, err := time.ParseDuration(os.Getenv("FAKE_A2A_SLEEP")); err == nil {
+		time.Sleep(d)
 	}
 
 	if os.Getenv("FAKE_A2A_FAIL") == "1" {

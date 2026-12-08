@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/utils/logging"
@@ -27,6 +28,10 @@ var a2aLogger = logging.Logger("utils/scanner/a2a")
 type A2AConfig struct {
 	// CLIPath is the path to the a2a-scanner binary. Defaults to DefaultA2ACLIPath.
 	CLIPath string
+
+	// ProcessTimeout bounds each a2a-scanner process. Zero means no bound
+	// beyond the context passed to Run.
+	ProcessTimeout time.Duration
 }
 
 // A2ARunner invokes a2a-scanner to scan an Agent-to-Agent (A2A) protocol
@@ -50,47 +55,47 @@ func (r *A2ARunner) Name() string { return "a2a" }
 
 // Run extracts the A2A AgentCard from the record, writes it to a temporary
 // file, and runs `a2a-scanner scan-card` against it.
-func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, error) {
-	card, ok := extractA2ACard(record)
+func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
+	card, target, ok := extractA2ACard(record)
 	if !ok {
-		return &ScanResult{
+		return oneInvocation(target, &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no A2A agent card found",
 			FailureReason: FailureArtifactMissing,
-		}, nil
+		})
 	}
 
 	cardJSON, err := json.Marshal(card)
 	if err != nil {
-		return nil, fmt.Errorf("marshal A2A agent card: %w", err)
+		return nil, nil, fmt.Errorf("marshal A2A agent card: %w", err)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "a2a-scan-*")
 	if err != nil {
-		return nil, fmt.Errorf("create temp dir: %w", err)
+		return nil, nil, fmt.Errorf("create temp dir: %w", err)
 	}
 
 	defer os.RemoveAll(tmpDir)
 
 	cardPath := filepath.Join(tmpDir, "agent-card.json")
 	if err := os.WriteFile(cardPath, cardJSON, 0o600); err != nil { //nolint:mnd
-		return nil, fmt.Errorf("write agent card: %w", err)
+		return nil, nil, fmt.Errorf("write agent card: %w", err)
 	}
 
 	outputPath := filepath.Join(tmpDir, "scan-result.json")
 
-	if err := runA2AScanner(ctx, r.cfg.CLIPath, cardPath, outputPath); err != nil {
-		return nil, fmt.Errorf("a2a-scanner: %w", err)
+	if err := runA2AScanner(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, cardPath, outputPath); err != nil {
+		return nil, nil, fmt.Errorf("a2a-scanner: %w", err)
 	}
 
 	rawOutput, err := os.ReadFile(outputPath)
 	if err != nil {
-		return nil, fmt.Errorf("read a2a-scanner output: %w", err)
+		return nil, nil, fmt.Errorf("read a2a-scanner output: %w", err)
 	}
 
 	result, err := parseA2AOutput(rawOutput)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	result.Version = getVersion(r.cfg.CLIPath, "--version")
@@ -100,37 +105,44 @@ func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult
 	// opt-in only and wiring them up is left as follow-up work (mirroring the mcp
 	// runner's llm/api analyzers and the separate RemoteRunner for live endpoints).
 	result.Analyzers = []string{"heuristic", "spec", "yara"}
+	result.setInvocation(scanInvocation{}.
+		arg(r.cfg.CLIPath).
+		arg("scan-card").
+		vary(cardPath).
+		args("--analyzers", "heuristic,spec,yara", "--output").
+		vary(outputPath))
 
-	return result, nil
+	return oneInvocation(target, result)
 }
 
 // extractA2ACard decodes the record and returns the A2A AgentCard stored in
 // the a2a module's card_data field, if present. Per the OASF a2a_data schema
 // (https://schema.oasf.outshift.com/1.0.0/objects/a2a_data) the module's data
 // object holds card_data directly, so the lookup is data.card_data — not a
-// nested data.a2a_data.card_data. The bool return indicates whether a card was
-// found.
-func extractA2ACard(record *corev1.Record) (map[string]any, bool) {
+// nested data.a2a_data.card_data. The string is the module target, or the
+// record when no card was found. The bool return indicates whether a card
+// was found.
+func extractA2ACard(record *corev1.Record) (map[string]any, string, bool) {
 	if record == nil {
-		return nil, false
+		return nil, "", false
 	}
 
 	decoded, err := record.Decode()
 	if err != nil {
-		return nil, false
+		return nil, "", false
 	}
 
 	if !decoded.HasV1() {
-		return nil, false
+		return nil, "", false
 	}
 
-	for _, mod := range decoded.GetV1().GetModules() {
+	for i, mod := range decoded.GetV1().GetModules() {
 		if card := getNestedStructValue(mod.GetData(), "card_data"); card != nil {
-			return card.AsMap(), true
+			return card.AsMap(), fmt.Sprintf("/modules/%d", i), true
 		}
 	}
 
-	return nil, false
+	return nil, "", false
 }
 
 // getNestedStructValue traverses nested protobuf Structs by the given keys
@@ -155,7 +167,10 @@ func getNestedStructValue(s *structpb.Struct, keys ...string) *structpb.Struct {
 	return cur
 }
 
-func runA2AScanner(ctx context.Context, cliPath, cardPath, outputPath string) error {
+func runA2AScanner(ctx context.Context, timeout time.Duration, cliPath, cardPath, outputPath string) error {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	var stdout, stderr bytes.Buffer
 
 	cmd := exec.CommandContext(ctx, cliPath, "scan-card", cardPath,
@@ -169,7 +184,7 @@ func runA2AScanner(ctx context.Context, cliPath, cardPath, outputPath string) er
 	if err := cmd.Run(); err != nil {
 		a2aLogger.Warn("a2a-scanner stderr", "output", strings.TrimSpace(stderr.String()))
 
-		return fmt.Errorf("a2a-scanner exited with error: %w", err)
+		return fmt.Errorf("a2a-scanner exited with error: %w", processError(ctx, err))
 	}
 
 	return nil

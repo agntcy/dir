@@ -121,7 +121,7 @@ func TestRunEndpointScan_RejectedURL_SkippedAndOthersStillScanned(t *testing.T) 
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 	rec := recordWithEndpoints(t, "https://169.254.169.254/latest/", "https://ok.example.com/mcp")
 
-	got := r.runEndpointScan(context.Background(), rec)
+	got, _ := r.runEndpointScan(context.Background(), rec)
 
 	if got.Skipped {
 		t.Fatalf("the reachable endpoint should still produce a result, got skipped: %s", got.SkippedReason)
@@ -148,7 +148,7 @@ func TestRunEndpointScan_AllURLsRejected_SkippedNotError(t *testing.T) {
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 	rec := recordWithEndpoints(t, "https://127.0.0.1/mcp", "file:///etc/passwd")
 
-	got := r.runEndpointScan(context.Background(), rec)
+	got, _ := r.runEndpointScan(context.Background(), rec)
 
 	if !got.Skipped {
 		t.Fatalf("every endpoint was rejected, so the phase should skip: %+v", got)
@@ -161,7 +161,7 @@ func TestRunEndpointScan_AllURLsRejected_SkippedNotError(t *testing.T) {
 
 // Validating the destination bounds WHERE the reconciler connects but not HOW
 // MANY connections one record can cause. The endpoint list is
-// publisher-controlled and each entry costs four invocations, so without a cap
+// publisher-controlled and each endpoint costs four invocations, so without a cap
 // a single record turns the directory into an amplifier.
 func TestRunEndpointScan_CapsEndpointsPerRecord(t *testing.T) {
 	t.Parallel()
@@ -174,7 +174,7 @@ func TestRunEndpointScan_CapsEndpointsPerRecord(t *testing.T) {
 	}
 
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t), MaxEndpointsPerRecord: 3})
-	got := r.runEndpointScan(context.Background(), recordWithEndpoints(t, urls...))
+	got, _ := r.runEndpointScan(context.Background(), recordWithEndpoints(t, urls...))
 
 	// 3 endpoints x 4 subcommands, one finding each from the fake CLI.
 	const wantFindings = 3 * 4
@@ -201,7 +201,7 @@ func TestRunEndpointScan_DefaultCapApplies(t *testing.T) {
 	// No MaxEndpointsPerRecord set: the zero value must fall back to the
 	// default rather than meaning "no limit".
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
-	got := r.runEndpointScan(context.Background(), recordWithEndpoints(t, urls...))
+	got, _ := r.runEndpointScan(context.Background(), recordWithEndpoints(t, urls...))
 
 	wantFindings := DefaultMaxEndpointsPerRecord * len(endpointSubcommands)
 	if len(got.Findings) != wantFindings {
@@ -221,7 +221,7 @@ func TestRunEndpointScan_ExactlyAtCapReportsNoTruncation(t *testing.T) {
 	}
 
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
-	got := r.runEndpointScan(context.Background(), recordWithEndpoints(t, urls...))
+	got, _ := r.runEndpointScan(context.Background(), recordWithEndpoints(t, urls...))
 
 	if len(got.Notices) != 0 {
 		t.Errorf("a record exactly at the cap is fully scanned, so it must not report truncation: %v", got.Notices)
@@ -258,7 +258,7 @@ func TestExtractEndpoints_DeduplicatesURLs(t *testing.T) {
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 	rec := recordWithEndpoints(t, dupe, dupe, dupe, dupe, dupe, dupe, dupe, dupe)
 
-	got := r.runEndpointScan(context.Background(), rec)
+	got, _ := r.runEndpointScan(context.Background(), rec)
 
 	// One distinct endpoint x 4 subcommands. Without dedup this is 32
 	// requests at a single host, all under the cap and therefore silent.
@@ -283,7 +283,7 @@ func TestRun_TruncationNoticeSurvivesBothMerges(t *testing.T) {
 
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
 
-	got, err := r.Run(context.Background(), recordWithEndpoints(t, urls...))
+	got, _, err := r.Run(context.Background(), recordWithEndpoints(t, urls...))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestRunEndpointScan_AllowPrivate_ScansPrivateEndpoint(t *testing.T) {
 	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t), AllowPrivateEndpoints: true})
 	rec := recordWithEndpoints(t, "https://10.0.0.5/mcp")
 
-	got := r.runEndpointScan(context.Background(), rec)
+	got, _ := r.runEndpointScan(context.Background(), rec)
 
 	if got.Skipped {
 		t.Fatalf("private endpoint should be scanned when allowed, got skipped: %s", got.SkippedReason)

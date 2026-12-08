@@ -9,10 +9,12 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	securityv1 "github.com/agntcy/dir/api/security/v1"
@@ -157,6 +159,27 @@ func ClassifyError(ctx context.Context, err error) FailureReason {
 	return FailureScannerFailed
 }
 
+// processContext bounds one scanner process by timeout. A zero or negative
+// timeout leaves the process bound only by ctx.
+func processContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+
+	return context.WithTimeout(ctx, timeout)
+}
+
+// processError marks err as a timeout when the process deadline killed the
+// process. The caller classifies with its own context, which has not expired,
+// and a SIGKILL alone reads as a crash.
+func processError(processCtx context.Context, err error) error {
+	if errors.Is(processCtx.Err(), context.DeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
+	}
+
+	return err
+}
+
 // ScanResult is the outcome of running a single runner against a record.
 type ScanResult struct {
 	Safe    bool
@@ -178,6 +201,161 @@ type ScanResult struct {
 	// coverage note is not a security defect. SkippedReason would be lost,
 	// since merge only propagates it when every input skipped.
 	Notices []string
+	// Command and Args describe the scanner process behind this result.
+	// Command is a printf format. Each "%s" is a value that varies per
+	// invocation: a temporary path, or the endpoint URL. Args holds those
+	// values, in the same order. Both are empty when no process was started.
+	Command string
+	Args    []string
+	// Target is an RFC 6901 JSON pointer to the value this invocation scanned.
+	// The empty string is the record. A module is "/modules/N". A value nested
+	// under that module extends the pointer. A merged result leaves it empty;
+	// the invocations returned alongside it carry the pointers.
+	Target string
+}
+
+// Invocation statuses. An invocation either ran or it did not. Partial belongs
+// to the merged result, where some invocations ran and some did not.
+const (
+	invocationStatusCompleted = "completed"
+	invocationStatusFailed    = "failed"
+)
+
+// HighestSeverity is the highest finding on this result, in the names
+// scan_reports.max_severity uses. No findings is NONE.
+func (r *ScanResult) HighestSeverity() string {
+	if r == nil {
+		return securityv1.ScanSeverityNone
+	}
+
+	highest := securityv1.ScanSeverityNone
+
+	for _, finding := range r.Findings {
+		severity := findingSeverityName(finding.Severity)
+		if securityv1.ScanSeverityIndex(severity) > securityv1.ScanSeverityIndex(highest) {
+			highest = severity
+		}
+	}
+
+	return highest
+}
+
+// InvocationStatus is completed when this invocation ran and failed when it
+// did not. The strings match scan_results.status.
+func (r *ScanResult) InvocationStatus() string {
+	if r == nil || r.Skipped {
+		return invocationStatusFailed
+	}
+
+	return invocationStatusCompleted
+}
+
+func findingSeverityName(severity FindingSeverity) string {
+	switch severity {
+	case SeverityError:
+		return securityv1.ScanSeverityHigh
+	case SeverityWarning:
+		return securityv1.ScanSeverityMedium
+	case SeverityInfo:
+		return securityv1.ScanSeverityInfo
+	}
+
+	return securityv1.ScanSeverityInfo
+}
+
+// oneInvocation sets target and returns result as both the verdict and the
+// only invocation. A nil result returns no invocation.
+func oneInvocation(target string, result *ScanResult) (*ScanResult, []*ScanResult, error) {
+	if result == nil {
+		return nil, nil, nil
+	}
+
+	result.Target = target
+
+	return result, []*ScanResult{result}, nil
+}
+
+// scanArgPlaceholder stands in for a per-invocation value in a stored scanner
+// command: a temporary path, or the endpoint URL.
+const scanArgPlaceholder = "%s"
+
+// scanInvocation is the argv of one scanner process. vary marks a value that
+// differs per invocation: it becomes "%s" in the stored command, and the raw
+// value is kept in args.
+type scanInvocation struct {
+	argv []string
+	at   []int
+}
+
+func (in scanInvocation) arg(value string) scanInvocation {
+	in.argv = append(in.argv, value)
+
+	return in
+}
+
+func (in scanInvocation) args(values ...string) scanInvocation {
+	in.argv = append(in.argv, values...)
+
+	return in
+}
+
+func (in scanInvocation) vary(value string) scanInvocation {
+	in.at = append(in.at, len(in.argv))
+	in.argv = append(in.argv, value)
+
+	return in
+}
+
+// setInvocation records the scanner argv on the result.
+func (r *ScanResult) setInvocation(in scanInvocation) {
+	if r == nil {
+		return
+	}
+
+	r.Command, r.Args = formatScanCommand(in.argv, in.at)
+}
+
+// formatScanCommand renders argv as one printf format. Indexes in
+// placeholderAt become "%s", and their original values are returned in that
+// order. Every other percent sign is doubled so printf prints it unchanged.
+func formatScanCommand(argv []string, placeholderAt []int) (string, []string) {
+	placeholders := make(map[int]struct{}, len(placeholderAt))
+	for _, index := range placeholderAt {
+		placeholders[index] = struct{}{}
+	}
+
+	parts := make([]string, len(argv))
+	args := make([]string, 0, len(placeholderAt))
+
+	for i, arg := range argv {
+		if _, ok := placeholders[i]; ok {
+			parts[i] = scanArgPlaceholder
+
+			args = append(args, arg)
+
+			continue
+		}
+
+		parts[i] = shellQuote(strings.ReplaceAll(arg, "%", "%%"))
+	}
+
+	return strings.Join(parts, " "), args
+}
+
+// shellQuote quotes arg for a POSIX shell when it contains characters other
+// than the ones that appear in these scanner commands.
+func shellQuote(arg string) string {
+	if arg == "" {
+		return "''"
+	}
+
+	for _, r := range arg {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("@%+=:,./_-", r) {
+			return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+		}
+	}
+
+	return arg
 }
 
 // getVersion runs cliPath with the given args and returns the last whitespace-separated
@@ -225,8 +403,10 @@ func (r *ScanResult) HasWarning() bool {
 type Runner interface {
 	// Name returns the runner name (e.g. "mcp").
 	Name() string
-	// Run performs the scan and returns the result.
-	Run(ctx context.Context, record *corev1.Record) (*ScanResult, error)
+	// Run performs the scan. The ScanResult is the merged verdict. The slice is
+	// every invocation that produced it, each with Target set. The slice is
+	// empty when Run returns an error before any invocation.
+	Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error)
 }
 
 // RunAll executes every runner against the record, merges the results, and
@@ -242,7 +422,7 @@ func RunAll(ctx context.Context, runners []Runner, record *corev1.Record, logger
 	var lastErr error
 
 	for _, r := range runners {
-		res, err := r.Run(ctx, record)
+		res, _, err := r.Run(ctx, record)
 		if err != nil {
 			if logger != nil {
 				logger.Warn("Runner failed", "runner", r.Name(), "error", err)
@@ -358,8 +538,7 @@ func merge(results []*ScanResult) *ScanResult {
 			}
 
 			// Keeps reduced coverage alive through nesting: the endpoint phase
-			// merges its per-endpoint sub-scans before Run merges it with the
-			// source phase.
+			// merges its invocations before Run merges it with the source phase.
 			if r.Partial {
 				merged.Partial = true
 				skipReasons = appendIfNotEmpty(skipReasons, r.SkippedReason)

@@ -21,8 +21,8 @@ func TestConfig_Defaults(t *testing.T) {
 		t.Errorf("GetTTL() = %v, want %v", got, DefaultTTL)
 	}
 
-	if got := c.GetRecordTimeout(); got != DefaultRecordTimeout {
-		t.Errorf("GetRecordTimeout() = %v, want %v", got, DefaultRecordTimeout)
+	if got := c.GetProcessTimeout(); got != DefaultProcessTimeout {
+		t.Errorf("GetProcessTimeout() = %v, want %v", got, DefaultProcessTimeout)
 	}
 
 	if got := c.GetMCPCLIPath(); got != DefaultMCPCLIPath {
@@ -42,12 +42,12 @@ func TestConfig_CustomValues(t *testing.T) {
 	t.Parallel()
 
 	c := &Config{
-		Interval:      2 * time.Hour,
-		TTL:           24 * time.Hour,
-		RecordTimeout: 10 * time.Minute,
-		MCPCLIPath:    "/opt/mcp-scanner",
-		SkillCLIPath:  "/opt/skill-scanner",
-		A2ACLIPath:    "/opt/a2a-scanner",
+		Interval:       2 * time.Hour,
+		TTL:            24 * time.Hour,
+		ProcessTimeout: 10 * time.Minute,
+		MCPCLIPath:     "/opt/mcp-scanner",
+		SkillCLIPath:   "/opt/skill-scanner",
+		A2ACLIPath:     "/opt/a2a-scanner",
 	}
 
 	if got := c.GetInterval(); got != 2*time.Hour {
@@ -58,8 +58,8 @@ func TestConfig_CustomValues(t *testing.T) {
 		t.Errorf("GetTTL() = %v, want 24h", got)
 	}
 
-	if got := c.GetRecordTimeout(); got != 10*time.Minute {
-		t.Errorf("GetRecordTimeout() = %v, want 10m", got)
+	if got := c.GetProcessTimeout(); got != 10*time.Minute {
+		t.Errorf("GetProcessTimeout() = %v, want 10m", got)
 	}
 
 	if got := c.GetMCPCLIPath(); got != "/opt/mcp-scanner" {

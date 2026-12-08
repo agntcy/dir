@@ -90,6 +90,7 @@ func (db *DB) migrate() error {
 		Publication{},
 		SignatureVerification{},
 		ScanReport{},
+		ScanResult{},
 		PolicyEvaluation{},
 		PolicyVersion{},
 		PolicyFactDependency{},

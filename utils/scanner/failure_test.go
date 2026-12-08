@@ -60,7 +60,7 @@ func TestFailureReason_IsPublisherFault(t *testing.T) {
 		{FailureEndpointURLInvalid, true},
 		{FailureEndpointUnreachable, true},
 		// Our own infrastructure: an OOM-killed scanner or an expired
-		// per-record deadline must never penalise the record.
+		// process deadline must never penalise the record.
 		{FailureScannerTimeout, false},
 		{FailureScannerCrashed, false},
 		{FailureScannerUnavailable, false},
@@ -106,6 +106,40 @@ func TestClassifyError_ExpiredContextBeatsSignalDeath(t *testing.T) {
 
 	if got := ClassifyError(ctx, killed); got != FailureScannerTimeout {
 		t.Errorf("signal death under an expired context should be a timeout, got %q", got)
+	}
+}
+
+// A process killed by its own deadline is a timeout even when classified under
+// a caller context that has not expired.
+func TestProcessError_ProcessDeadlineIsTimeout(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := processContext(t.Context(), 50*time.Millisecond)
+	defer cancel()
+
+	err := exec.CommandContext(ctx, "sh", "-c", "sleep 30").Run()
+	if err == nil {
+		t.Fatal("expected the process deadline to kill sleep")
+	}
+
+	if got := ClassifyError(t.Context(), processError(ctx, err)); got != FailureScannerTimeout {
+		t.Errorf("got %q, want %q", got, FailureScannerTimeout)
+	}
+
+	if got := ClassifyError(t.Context(), err); got == FailureScannerTimeout {
+		t.Error("the unmarked error should not already read as a timeout, or this test proves nothing")
+	}
+}
+
+// Without a process deadline, a failure keeps its own classification.
+func TestProcessError_LeavesOtherFailuresAlone(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := processContext(t.Context(), 0)
+	defer cancel()
+
+	if got := ClassifyError(t.Context(), processError(ctx, runForError(t, "exit 3"))); got != FailureScannerFailed {
+		t.Errorf("got %q, want %q", got, FailureScannerFailed)
 	}
 }
 
@@ -292,7 +326,7 @@ func TestMerge_AllScanned_IsNotPartial(t *testing.T) {
 }
 
 // Reduced coverage has to survive nesting: the endpoint phase merges its
-// per-endpoint sub-scans before MCPRunner.Run merges it with the source phase.
+// invocations before MCPRunner.Run merges it with the source phase.
 func TestMerge_NestedPartialPropagates(t *testing.T) {
 	t.Parallel()
 

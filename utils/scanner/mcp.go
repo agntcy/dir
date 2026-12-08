@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
@@ -30,6 +31,11 @@ var mcpLogger = logging.Logger("utils/scanner/mcp")
 type MCPConfig struct {
 	// CLIPath is the path to the mcp-scanner binary. Defaults to DefaultMCPCLIPath.
 	CLIPath string
+
+	// ProcessTimeout bounds each process the runner starts: the git clone, the
+	// source scan, and every endpoint subcommand. Zero means no bound beyond
+	// the context passed to Run.
+	ProcessTimeout time.Duration
 
 	// DisableEndpointScan turns off the live-endpoint phase, leaving only the
 	// source-code scan. The zero value keeps the phase on. It is worth turning
@@ -88,28 +94,31 @@ func (r *MCPRunner) Name() string { return "mcp" }
 // the source repository is cloned and scanned, then any live endpoints the
 // record declares are scanned. Either phase may skip without the other doing
 // so, and a record with only one of the two still produces a usable result.
-func (r *MCPRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, error) {
+func (r *MCPRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
 	sourceResult, err := r.runSourceScan(ctx, record)
 	if err != nil {
 		// Hard failure: the scanner could not run, so we cannot vouch for the
 		// record. Returning the error discards any endpoint findings, which is
 		// the intended trade - a partial scan reported as a whole one is worse
 		// than no scan.
-		return nil, err
+		return nil, nil, err
 	}
 
 	if r.cfg.DisableEndpointScan {
-		return sourceResult, nil
+		return sourceResult, []*ScanResult{sourceResult}, nil
 	}
 
-	endpointResult := r.runEndpointScan(ctx, record)
+	endpointResult, endpointInvocations := r.runEndpointScan(ctx, record)
+	invocations := append([]*ScanResult{sourceResult}, endpointInvocations...)
 
-	return merge([]*ScanResult{sourceResult, endpointResult}), nil
+	return merge([]*ScanResult{sourceResult, endpointResult}), invocations, nil
 }
 
 // runSourceScan clones the record's source repository and runs the
 // source-code analyzers over it.
 func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*ScanResult, error) {
+	// The source scan reads the record's first source-code locator, so its
+	// target is the record. The empty string is that JSON pointer.
 	repoURL, subfolder := extractSourceInfo(record)
 	if repoURL == "" {
 		return &ScanResult{
@@ -138,7 +147,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 
 	defer os.RemoveAll(tmpDir)
 
-	if err := gitClone(ctx, repoURL, tmpDir); err != nil {
+	if err := gitClone(ctx, r.cfg.ProcessTimeout, repoURL, tmpDir); err != nil {
 		mcpLogger.Warn("repository not cloneable, skipping scan", "url", repoURL, "error", err)
 
 		// Not classified more finely: git hides private, deleted, renamed and
@@ -168,7 +177,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 		return nil, fmt.Errorf("resolve absolute path: %w", err)
 	}
 
-	rawOutput, err := runMCPScanner(ctx, r.cfg.CLIPath, absDir)
+	rawOutput, outPath, err := runMCPScanner(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, absDir)
 	if err != nil {
 		return nil, fmt.Errorf("mcp-scanner: %w", err)
 	}
@@ -181,12 +190,19 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 	// The subcommand selects its own analyzer, so behavioral is the only one
 	// this phase runs.
 	result.Analyzers = []string{"behavioral"}
+	result.setInvocation(scanInvocation{}.
+		arg(r.cfg.CLIPath).
+		arg("behavioral").
+		vary(absDir).
+		arg("--output").
+		vary(outPath))
 
 	return result, nil
 }
 
 // extractSourceInfo decodes the record and extracts the source-code repository URL
-// and optional subfolder.
+// and optional subfolder. The scan targets the record, so no locator pointer
+// is returned.
 func extractSourceInfo(record *corev1.Record) (string, string) {
 	if record == nil {
 		return "", ""
@@ -255,12 +271,15 @@ func getNestedString(s *structpb.Struct, keys ...string) string {
 	return ""
 }
 
-func gitClone(ctx context.Context, repoURL, dest string) error {
+func gitClone(ctx context.Context, timeout time.Duration, repoURL, dest string) error {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	cmd := exec.CommandContext(ctx, "git", "clone", "--depth=1", repoURL, dest)
 	cmd.Stderr = nil
 
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git clone: %w", err)
+		return fmt.Errorf("git clone: %w", processError(ctx, err))
 	}
 
 	return nil
@@ -279,10 +298,13 @@ func mcpSourceArgs(scanDir, outputPath string) []string {
 	}
 }
 
-func runMCPScanner(ctx context.Context, cliPath, scanDir string) ([]byte, error) {
+func runMCPScanner(ctx context.Context, timeout time.Duration, cliPath, scanDir string) ([]byte, string, error) {
+	ctx, cancel := processContext(ctx, timeout)
+	defer cancel()
+
 	outDir, err := os.MkdirTemp("", "mcp-scan-out-*")
 	if err != nil {
-		return nil, fmt.Errorf("create mcp-scanner output dir: %w", err)
+		return nil, "", fmt.Errorf("create mcp-scanner output dir: %w", err)
 	}
 
 	defer os.RemoveAll(outDir)
@@ -299,15 +321,15 @@ func runMCPScanner(ctx context.Context, cliPath, scanDir string) ([]byte, error)
 	if err := cmd.Run(); err != nil {
 		mcpLogger.Warn("mcp-scanner stderr", "output", strings.TrimSpace(stderr.String()))
 
-		return nil, fmt.Errorf("mcp-scanner exited with error: %w", err)
+		return nil, "", fmt.Errorf("mcp-scanner exited with error: %w", processError(ctx, err))
 	}
 
 	out, err := os.ReadFile(outPath)
 	if err != nil {
-		return nil, fmt.Errorf("read mcp-scanner output: %w", err)
+		return nil, "", fmt.Errorf("read mcp-scanner output: %w", err)
 	}
 
-	return out, nil
+	return out, outPath, nil
 }
 
 // buildMCPScannerEnv returns the parent env with MCP_SCANNER_LLM_* vars derived from
