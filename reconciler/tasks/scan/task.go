@@ -41,7 +41,6 @@ func NewTask(config Config, db types.DatabaseAPI, store types.StoreAPI, refStore
 			DisableEndpointScan:    config.DisableEndpointScan,
 			AllowPrivateEndpoints:  config.AllowPrivateEndpoints,
 			AllowInsecureTransport: config.AllowInsecureTransport,
-			MaxEndpointsPerRecord:  config.MaxEndpointsPerRecord,
 		}),
 		scanner.NewSkillRunner(scanner.SkillConfig{
 			CLIPath:        config.GetSkillCLIPath(),

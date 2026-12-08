@@ -861,9 +861,6 @@ apiserver:
         allow_private_endpoints: false
         # Permit plain http endpoints, independently of the range policy.
         allow_insecure_transport: false
-        # Bounds endpoints dialed per record. Raise only for aggregator
-        # records that legitimately bundle several MCP servers.
-        max_endpoints_per_record: 8
 
       # Prune task. Deletes records that match criteria (signature_statuses or trusted,
       # min_severity, older_than). Disabled by default — this deletes records. dry_run
