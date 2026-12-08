@@ -34,9 +34,10 @@ type A2AConfig struct {
 	ProcessTimeout time.Duration
 }
 
-// A2ARunner invokes a2a-scanner to scan an Agent-to-Agent (A2A) protocol
-// AgentCard. It reads the a2a module's card_data stored on the record, writes
-// the card to a temporary file, and runs `a2a-scanner scan-card`.
+// A2ARunner invokes a2a-scanner to scan Agent-to-Agent (A2A) protocol
+// AgentCards: the a2a module's card_data and the A2A entries of AI Catalog
+// modules. Each card is written to a temporary file and scanned with
+// `a2a-scanner scan-card`.
 type A2ARunner struct {
 	cfg A2AConfig
 }
@@ -53,49 +54,62 @@ func NewA2ARunner(cfg A2AConfig) *A2ARunner {
 // Name returns the runner name.
 func (r *A2ARunner) Name() string { return "a2a" }
 
-// Run extracts the A2A AgentCard from the record, writes it to a temporary
-// file, and runs `a2a-scanner scan-card` against it.
+// Run scans every A2A AgentCard in the record: the a2a module's card and each
+// inline A2A entry of an AI Catalog module. Each card is written to a temporary
+// file and scanned with `a2a-scanner scan-card`.
 func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
-	card, target, ok := extractA2ACard(record)
-	if !ok {
-		return oneInvocation(target, &ScanResult{
+	cards := locateA2ACards(record)
+	if len(cards) == 0 {
+		return oneInvocation("", &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no A2A agent card found",
 			FailureReason: FailureArtifactMissing,
 		})
 	}
 
+	targets := make([]string, len(cards))
+	for i, card := range cards {
+		targets[i] = card.target
+	}
+
+	return scanTargets(ctx, targets, func(i int) (*ScanResult, error) {
+		return r.scanCard(ctx, cards[i].card)
+	})
+}
+
+// scanCard runs a2a-scanner against one AgentCard.
+func (r *A2ARunner) scanCard(ctx context.Context, card map[string]any) (*ScanResult, error) {
 	cardJSON, err := json.Marshal(card)
 	if err != nil {
-		return nil, nil, fmt.Errorf("marshal A2A agent card: %w", err)
+		return nil, fmt.Errorf("marshal A2A agent card: %w", err)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "a2a-scan-*")
 	if err != nil {
-		return nil, nil, fmt.Errorf("create temp dir: %w", err)
+		return nil, fmt.Errorf("create temp dir: %w", err)
 	}
 
 	defer os.RemoveAll(tmpDir)
 
 	cardPath := filepath.Join(tmpDir, "agent-card.json")
 	if err := os.WriteFile(cardPath, cardJSON, 0o600); err != nil { //nolint:mnd
-		return nil, nil, fmt.Errorf("write agent card: %w", err)
+		return nil, fmt.Errorf("write agent card: %w", err)
 	}
 
 	outputPath := filepath.Join(tmpDir, "scan-result.json")
 
 	if err := runA2AScanner(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, cardPath, outputPath); err != nil {
-		return nil, nil, fmt.Errorf("a2a-scanner: %w", err)
+		return nil, fmt.Errorf("a2a-scanner: %w", err)
 	}
 
 	rawOutput, err := os.ReadFile(outputPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read a2a-scanner output: %w", err)
+		return nil, fmt.Errorf("read a2a-scanner output: %w", err)
 	}
 
 	result, err := parseA2AOutput(rawOutput)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	result.Version = getVersion(r.cfg.CLIPath, "--version")
@@ -112,7 +126,7 @@ func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult
 		args("--analyzers", "heuristic,spec,yara", "--output").
 		vary(outputPath))
 
-	return oneInvocation(target, result)
+	return result, nil
 }
 
 // extractA2ACard decodes the record and returns the A2A AgentCard stored in
@@ -143,6 +157,46 @@ func extractA2ACard(record *corev1.Record) (map[string]any, string, bool) {
 	}
 
 	return nil, "", false
+}
+
+// a2aCard is one AgentCard to scan and the target it was read from.
+type a2aCard struct {
+	target string
+	card   map[string]any
+}
+
+// locateA2ACards returns the a2a module's card, followed by the card of each
+// inline A2A entry of an AI Catalog module.
+func locateA2ACards(record *corev1.Record) []a2aCard {
+	var cards []a2aCard
+
+	if card, target, ok := extractA2ACard(record); ok {
+		cards = append(cards, a2aCard{target: target, card: card})
+	}
+
+	for _, entry := range recordCatalogEntries(record, catalogTypeA2ACard) {
+		if card := entryA2ACard(entry.data); card != nil {
+			cards = append(cards, a2aCard{target: entry.target, card: card})
+		}
+	}
+
+	return cards
+}
+
+// entryA2ACard returns the AgentCard an A2A catalog entry embeds. The entry
+// data is the card itself, or a2a module data holding it under card_data, which
+// is the shape Directory projects a record into.
+func entryA2ACard(data *structpb.Value) map[string]any {
+	document := data.GetStructValue()
+	if document == nil {
+		return nil
+	}
+
+	if card := getNestedStructValue(document, "card_data"); card != nil {
+		return card.AsMap()
+	}
+
+	return document.AsMap()
 }
 
 // getNestedStructValue traverses nested protobuf Structs by the given keys

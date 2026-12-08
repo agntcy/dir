@@ -463,16 +463,17 @@ func isHexDigits(s string) bool {
 	return true
 }
 
-// locatedEndpoint is one remote URL and the target of the module that
-// declared it. The first module to declare a URL is the one scanned. The
-// target names that module. A value nested under that module would extend it.
+// locatedEndpoint is one remote URL and the target that declared it: an MCP
+// module, or an MCP entry of an AI Catalog module. The first target to declare
+// a URL is the one scanned.
 type locatedEndpoint struct {
 	url    string
 	target string
 }
 
 // locateEndpoints decodes the record and returns every remote-capable MCP
-// connection, in module order. A repeated URL keeps the first connection.
+// connection, in record order. A module's own connections come before those of
+// the catalog entries it carries. A repeated URL keeps the first connection.
 func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 	if record == nil {
 		return nil
@@ -491,8 +492,8 @@ func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 
 	seen := make(map[string]struct{})
 
-	for moduleIndex, mod := range decoded.GetV1().GetModules() {
-		for _, conn := range remoteConnections(mod.GetData()) {
+	add := func(target string, conns []remoteConnection) {
+		for _, conn := range conns {
 			// Deduplicate before the cap sees the list. Without this, a record
 			// declaring the same URL eight times stays under the cap and still
 			// produces four requests per copy at a single host, so the cap
@@ -504,10 +505,17 @@ func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 
 			seen[conn.url] = struct{}{}
 
-			located = append(located, locatedEndpoint{
-				url:    conn.url,
-				target: fmt.Sprintf("/modules/%d", moduleIndex),
-			})
+			located = append(located, locatedEndpoint{url: conn.url, target: target})
+		}
+	}
+
+	for moduleIndex, mod := range decoded.GetV1().GetModules() {
+		add(fmt.Sprintf("/modules/%d", moduleIndex), remoteConnections(mod.GetData(), "connections"))
+
+		for _, entry := range catalogEntries(moduleIndex, mod, catalogTypeMCPCard) {
+			// An MCP server card lists remotes; Directory projects a record
+			// into an entry that keeps the module's connections.
+			add(entry.target, remoteConnections(entry.data.GetStructValue(), "connections", "remotes"))
 		}
 	}
 
@@ -540,8 +548,13 @@ type remoteConnection struct {
 	url string
 }
 
-func remoteConnections(data *structpb.Struct) []remoteConnection {
-	conns := data.GetFields()["connections"].GetListValue().GetValues()
+// remoteConnections returns the remote-capable connections listed under each
+// of keys in data.
+func remoteConnections(data *structpb.Struct, keys ...string) []remoteConnection {
+	var conns []*structpb.Value
+	for _, key := range keys {
+		conns = append(conns, data.GetFields()[key].GetListValue().GetValues()...)
+	}
 
 	var out []remoteConnection
 
@@ -567,7 +580,7 @@ func remoteConnections(data *structpb.Struct) []remoteConnection {
 }
 
 func extractConnectionURLs(data *structpb.Struct) []string {
-	conns := remoteConnections(data)
+	conns := remoteConnections(data, "connections")
 	if len(conns) == 0 {
 		return nil
 	}
