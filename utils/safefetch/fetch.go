@@ -86,10 +86,11 @@ var reservedPrefixes = []netip.Prefix{
 // bounded redirect chain that keeps the scheme rule (or none at all with
 // WithoutRedirects), and a response size cap.
 type Client struct {
-	httpClient  *http.Client
-	maxBytes    int64
-	allowHTTP   bool
-	noRedirects bool
+	httpClient   *http.Client
+	maxBytes     int64
+	allowHTTP    bool
+	allowPrivate bool
+	noRedirects  bool
 }
 
 // Option configures a Client.
@@ -110,6 +111,13 @@ func WithAllowHTTP() Option {
 	return func(c *Client) { c.allowHTTP = true }
 }
 
+// WithAllowPrivate permits connections to non-public addresses, for
+// deployments where the documents live on the same private network as the
+// caller. Every other rule still applies.
+func WithAllowPrivate() Option {
+	return func(c *Client) { c.allowPrivate = true }
+}
+
 // WithoutRedirects refuses to follow redirects: a 3xx answer is returned to
 // the caller as a *StatusError, so a request never leaves the host it was
 // sent to.
@@ -125,11 +133,13 @@ func New(opts ...Option) *Client {
 func newClient(blocked func(netip.Addr) bool, opts ...Option) *Client {
 	c := &Client{maxBytes: DefaultMaxBytes}
 
+	disallowed := func(addr netip.Addr) bool { return !c.allowPrivate && blocked(addr) }
+
 	c.httpClient = &http.Client{
 		Timeout:       DefaultTimeout,
 		CheckRedirect: c.checkRedirect,
 		Transport: &http.Transport{
-			DialContext:         safeDialContext(&net.Dialer{Timeout: dialTimeout}, blocked),
+			DialContext:         safeDialContext(&net.Dialer{Timeout: dialTimeout}, disallowed),
 			TLSHandshakeTimeout: handshakeTimeout,
 		},
 	}

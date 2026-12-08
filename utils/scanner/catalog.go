@@ -34,6 +34,39 @@ type catalogEntry struct {
 // recordCatalogEntries returns the inline entries of every AI Catalog module
 // in the record whose type is one of entryTypes, in record order.
 func recordCatalogEntries(record *corev1.Record, entryTypes ...string) []catalogEntry {
+	var entries []catalogEntry
+
+	for moduleIndex, mod := range recordModules(record) {
+		entries = append(entries, catalogEntries(moduleIndex, mod, entryTypes...)...)
+	}
+
+	return entries
+}
+
+// catalogReference is an AI Catalog entry that points to its artifact by url
+// instead of carrying it inline.
+type catalogReference struct {
+	target string
+	url    string
+	// digest is the entry's "sha256:<hex>" pin on the artifact, or empty.
+	digest string
+}
+
+// recordCatalogReferences returns the url-only entries of every AI Catalog
+// module in the record whose type is one of entryTypes, in record order.
+func recordCatalogReferences(record *corev1.Record, entryTypes ...string) []catalogReference {
+	var refs []catalogReference
+
+	for moduleIndex, mod := range recordModules(record) {
+		refs = append(refs, catalogReferences(moduleIndex, mod, entryTypes...)...)
+	}
+
+	return refs
+}
+
+// recordModules decodes the record and returns its modules, or nil when the
+// record is not a decodable v1 record.
+func recordModules(record *corev1.Record) []*typesv1.Module {
 	if record == nil {
 		return nil
 	}
@@ -43,60 +76,90 @@ func recordCatalogEntries(record *corev1.Record, entryTypes ...string) []catalog
 		return nil
 	}
 
-	var entries []catalogEntry
-
-	for moduleIndex, mod := range decoded.GetV1().GetModules() {
-		entries = append(entries, catalogEntries(moduleIndex, mod, entryTypes...)...)
-	}
-
-	return entries
+	return decoded.GetV1().GetModules()
 }
 
 // catalogEntries returns the inline entries of mod whose type is one of
 // entryTypes, when mod is an AI Catalog module. An entry that references its
-// artifact by url is skipped: the url is publisher-chosen, so it is not
-// fetched. Nested catalogs are not descended into.
+// artifact by url is left to catalogReferences. Nested catalogs are not
+// descended into.
 //
 // The target is "/modules/N/artifact/json/entries/I" for an embedded document.
 // For a document carried as raw bytes it is "/modules/N/artifact/data/entries/I",
 // a path into the decoded document.
 func catalogEntries(moduleIndex int, mod *typesv1.Module, entryTypes ...string) []catalogEntry {
+	var entries []catalogEntry
+
+	forEachCatalogEntry(moduleIndex, mod, entryTypes, func(target string, entry *structpb.Struct) {
+		if data := inlineData(entry); data != nil {
+			entries = append(entries, catalogEntry{
+				target:    target,
+				entryType: entry.GetFields()["type"].GetStringValue(),
+				data:      data,
+			})
+		}
+	})
+
+	return entries
+}
+
+// catalogReferences returns the entries of mod whose type is one of entryTypes
+// and that carry a url and no inline data, when mod is an AI Catalog module.
+// Targets follow catalogEntries.
+func catalogReferences(moduleIndex int, mod *typesv1.Module, entryTypes ...string) []catalogReference {
+	var refs []catalogReference
+
+	forEachCatalogEntry(moduleIndex, mod, entryTypes, func(target string, entry *structpb.Struct) {
+		if inlineData(entry) != nil {
+			return
+		}
+
+		if u := entry.GetFields()["url"].GetStringValue(); u != "" {
+			refs = append(refs, catalogReference{
+				target: target,
+				url:    u,
+				digest: entry.GetFields()["digest"].GetStringValue(),
+			})
+		}
+	})
+
+	return refs
+}
+
+// forEachCatalogEntry calls fn with the target and body of every entry of mod
+// whose type is one of entryTypes, when mod is an AI Catalog module.
+func forEachCatalogEntry(moduleIndex int, mod *typesv1.Module, entryTypes []string, fn func(target string, entry *structpb.Struct)) {
 	if mod.GetName() != aiCatalogModuleName {
-		return nil
+		return
 	}
 
 	document, base := catalogDocument(moduleIndex, mod.GetArtifact())
 	if document == nil {
-		return nil
+		return
 	}
-
-	var entries []catalogEntry
 
 	for entryIndex, value := range document.GetFields()["entries"].GetListValue().GetValues() {
 		entry := value.GetStructValue()
-
-		entryType := entry.GetFields()["type"].GetStringValue()
-		if !slices.Contains(entryTypes, entryType) {
+		if !slices.Contains(entryTypes, entry.GetFields()["type"].GetStringValue()) {
 			continue
 		}
 
-		data := entry.GetFields()["data"]
-		if data == nil {
-			continue
-		}
+		fn(fmt.Sprintf("%s/entries/%d", base, entryIndex), entry)
+	}
+}
 
-		if _, isNull := data.GetKind().(*structpb.Value_NullValue); isNull {
-			continue
-		}
-
-		entries = append(entries, catalogEntry{
-			target:    fmt.Sprintf("%s/entries/%d", base, entryIndex),
-			entryType: entryType,
-			data:      data,
-		})
+// inlineData returns the entry's inline artifact, or nil when it has none.
+func inlineData(entry *structpb.Struct) *structpb.Value {
+	data := entry.GetFields()["data"]
+	if data == nil {
+		return nil
 	}
 
-	return entries
+	if _, isNull := data.GetKind().(*structpb.Value_NullValue); isNull {
+		return nil
+	}
+
+	return data
 }
 
 // catalogDocument returns the AI Catalog document an artifact carries and the

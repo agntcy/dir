@@ -41,7 +41,8 @@ type MCPConfig struct {
 	// source-code scan. The zero value keeps the phase on. It is worth turning
 	// off where the reconciler must not make outbound connections at all: the
 	// phase dials third-party servers named in publisher-controlled record
-	// data, and costs one mcp-scanner invocation per (endpoint, subcommand).
+	// data, fetches the MCP server cards AI Catalog entries point to, and
+	// costs one mcp-scanner invocation per (endpoint, subcommand).
 	DisableEndpointScan bool
 
 	// AllowPrivateEndpoints permits endpoints on loopback, link-local,
@@ -68,7 +69,8 @@ type MCPConfig struct {
 // servers that may be down, moved, or behind auth, and one unreachable
 // endpoint must not fail an otherwise-clean source scan.
 type MCPRunner struct {
-	cfg MCPConfig
+	cfg   MCPConfig
+	fetch cardFetcher
 }
 
 // NewMCPRunner creates an MCPRunner. If cfg.CLIPath is empty, DefaultMCPCLIPath is used.
@@ -77,7 +79,7 @@ func NewMCPRunner(cfg MCPConfig) *MCPRunner {
 		cfg.CLIPath = DefaultMCPCLIPath
 	}
 
-	return &MCPRunner{cfg: cfg}
+	return &MCPRunner{cfg: cfg, fetch: newCardFetcher(cfg)}
 }
 
 // Name returns the runner name.
