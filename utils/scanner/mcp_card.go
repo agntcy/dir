@@ -5,37 +5,10 @@ package scanner
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"fmt"
-	"strings"
 
-	"github.com/agntcy/dir/utils/safefetch"
 	"google.golang.org/protobuf/types/known/structpb"
 )
-
-// cardFetcher fetches a document a record points to. *safefetch.Client
-// satisfies it.
-type cardFetcher interface {
-	Get(ctx context.Context, rawURL string) ([]byte, error)
-}
-
-// newCardFetcher returns a fetcher that applies the same address and scheme
-// policy as the endpoint scan, enforced when the connection is opened.
-func newCardFetcher(cfg MCPConfig) cardFetcher {
-	var opts []safefetch.Option
-
-	if cfg.AllowInsecureTransport {
-		opts = append(opts, safefetch.WithAllowHTTP())
-	}
-
-	if cfg.AllowPrivateEndpoints {
-		opts = append(opts, safefetch.WithAllowPrivate())
-	}
-
-	return safefetch.New(opts...)
-}
 
 // resolveCardReferences fetches the MCP server cards that AI Catalog entries
 // point to by url and returns the remotes each card lists, attributed to the
@@ -93,23 +66,9 @@ func (r *MCPRunner) resolveCardReferences(ctx context.Context, refs []catalogRef
 // fetchCard fetches and decodes the server card ref points to. On failure it
 // returns the reason the card could not be used.
 func (r *MCPRunner) fetchCard(ctx context.Context, ref catalogReference) (*structpb.Struct, FailureReason, error) {
-	if err := validateEndpointURL(ref.url, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport); err != nil {
-		return nil, FailureEndpointURLInvalid, err
-	}
-
-	body, err := r.fetch.Get(ctx, ref.url)
+	body, reason, err := fetchReference(ctx, r.fetch, ref, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport)
 	if err != nil {
-		err = fmt.Errorf("fetch card: %w", err)
-
-		if errors.Is(err, safefetch.ErrDisallowedAddress) {
-			return nil, FailureEndpointURLInvalid, err
-		}
-
-		return nil, FailureEndpointUnreachable, err
-	}
-
-	if err := verifyDigest(body, ref.digest); err != nil {
-		return nil, FailureEndpointURLInvalid, err
+		return nil, reason, err
 	}
 
 	card := &structpb.Struct{}
@@ -118,25 +77,4 @@ func (r *MCPRunner) fetchCard(ctx context.Context, ref catalogReference) (*struc
 	}
 
 	return card, FailureNone, nil
-}
-
-// verifyDigest checks body against an AI Catalog "sha256:<hex>" digest. An
-// empty digest pins nothing and always passes. Any other algorithm is refused
-// rather than skipped, so a pin is never silently ignored.
-func verifyDigest(body []byte, digest string) error {
-	if digest == "" {
-		return nil
-	}
-
-	algorithm, want, ok := strings.Cut(digest, ":")
-	if !ok || algorithm != "sha256" {
-		return fmt.Errorf("unsupported digest %q", digest)
-	}
-
-	sum := sha256.Sum256(body)
-	if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, want) {
-		return fmt.Errorf("digest mismatch: entry pins %s, card is sha256:%s", digest, got)
-	}
-
-	return nil
 }

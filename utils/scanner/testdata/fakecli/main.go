@@ -1,11 +1,11 @@
 // Copyright AGNTCY Contributors (https://github.com/agntcy)
 // SPDX-License-Identifier: Apache-2.0
 
-// Command fakecli is a stand-in for the mcp-scanner binary, used only by
-// utils/scanner tests to exercise the real exec.Command invocation paths
-// (RemoteRunner.runOne / runMCPScannerRemote, MCPRunner.Run / runMCPScanner)
-// without depending on a real mcp-scanner install being present in the test
-// environment.
+// Command fakecli is a stand-in for the mcp-scanner and skill-scanner
+// binaries, used only by utils/scanner tests to exercise the real exec.Command
+// invocation paths (RemoteRunner.runOne / runMCPScannerRemote, MCPRunner.Run /
+// runMCPScanner, SkillRunner.Run) without depending on a real scanner install
+// being present in the test environment.
 //
 // Behavior is selected by looking for a marker substring among the process's
 // argv (which includes the --server-url value for RemoteRunner, or the scan
@@ -19,7 +19,9 @@
 //	empty-safe -> exits 0 and emits "[]" (simulates a scan that found
 //	              nothing to report)
 //	(default)  -> exits 0 and emits a single well-formed, unsafe finding
-//	              so callers can assert on parsed output.
+//	              so callers can assert on parsed output. Invoked as
+//	              `scan DIR` it answers as skill-scanner, otherwise as
+//	              mcp-scanner.
 //
 // As in the real CLI, results go to the --output file when one is given and to
 // stdout otherwise.
@@ -42,6 +44,8 @@ func main() {
 		emit("not valid json output {{{")
 	case strings.Contains(args, "empty-safe"):
 		emit("[]")
+	case len(os.Args) > 1 && os.Args[1] == "scan":
+		emit(`{"is_safe":false,"findings":[{"severity":"HIGH","description":"synthetic finding"}]}`)
 	default:
 		tool := "default"
 

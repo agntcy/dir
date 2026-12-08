@@ -58,21 +58,22 @@ type Config struct {
 
 	// DisableEndpointScan turns off the MCP live-endpoint scan phase, leaving
 	// only the source-code scan. Set it where the reconciler must not make
-	// outbound connections to the endpoints named in published records. The
-	// phase also fetches the MCP server cards AI Catalog entries point to by
-	// url, so this turns those fetches off too.
+	// outbound connections to the endpoints named in published records. It
+	// also turns off fetching the MCP server cards and skills AI Catalog
+	// entries point to by url.
 	DisableEndpointScan bool `json:"disable_endpoint_scan,omitempty" mapstructure:"disable_endpoint_scan"`
 
-	// AllowPrivateEndpoints permits MCP endpoints and server card URLs on
-	// loopback, link-local, private, and other reserved ranges. Off by default so the safe posture
-	// ships out of the box; self-hosted deployments that run the directory and
-	// its MCP servers on one private network need it on.
+	// AllowPrivateEndpoints permits MCP endpoints, server card URLs, and skill
+	// URLs on loopback, link-local, private, and other reserved ranges. Off by
+	// default so the safe posture ships out of the box; self-hosted
+	// deployments that run the directory and its MCP servers on one private
+	// network need it on.
 	AllowPrivateEndpoints bool `json:"allow_private_endpoints,omitempty" mapstructure:"allow_private_endpoints"`
 
-	// AllowInsecureTransport permits plain http MCP endpoints and server card
-	// URLs. Separate from
-	// AllowPrivateEndpoints so that reaching a private-range endpoint does not
-	// also opt into cleartext scans of arbitrary public hosts.
+	// AllowInsecureTransport permits plain http MCP endpoints, server card
+	// URLs, and skill URLs. Separate from AllowPrivateEndpoints so that
+	// reaching a private-range endpoint does not also opt into cleartext scans
+	// of arbitrary public hosts.
 	AllowInsecureTransport bool `json:"allow_insecure_transport,omitempty" mapstructure:"allow_insecure_transport"`
 }
 
