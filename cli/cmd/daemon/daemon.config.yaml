@@ -222,8 +222,9 @@ reconciler:
     skill_cli_path: "skill-scanner"
     a2a_cli_path: "a2a-scanner"
     # The MCP scan has a second phase that connects to the live endpoints a
-    # record declares. Turn it off where the reconciler must not make outbound
-    # connections to third-party servers.
+    # record declares, including those listed by MCP server cards that AI
+    # Catalog entries point to by url. Turn it off where the reconciler must
+    # not make outbound connections to third-party servers.
     disable_endpoint_scan: false
     # Endpoints on loopback, link-local, private, and other reserved ranges are
     # refused by default, because endpoint URLs come from published records.

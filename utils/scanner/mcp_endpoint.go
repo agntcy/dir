@@ -24,15 +24,28 @@ import (
 var endpointSubcommands = []string{"remote", "prompts", "resources", "instructions"}
 
 // runEndpointScan scans the live MCP endpoints the record declares, merging
-// the findings into one result. Endpoint URLs come from publisher-controlled
-// record data, so each URL is validated before it reaches mcp-scanner.
+// the findings into one result. The endpoints are the record's own remote
+// connections followed by the remotes of the MCP server cards its AI Catalog
+// entries point to by url. Endpoint and card URLs come from
+// publisher-controlled record data, so each URL is validated before it is
+// fetched or reaches mcp-scanner.
 //
 // This phase never returns an error: an unreachable endpoint, an auth failure,
-// or a rejected URL is recorded as a skipped invocation with a warning logged,
-// so one bad endpoint never blocks the others or the source scan.
+// an unusable card, or a rejected URL is recorded as a skipped invocation with
+// a warning logged, so one bad endpoint never blocks the others or the source
+// scan.
 func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult) {
 	located := locateEndpoints(record)
-	if len(located) == 0 {
+
+	seen := make(map[string]struct{}, len(located))
+	for _, ep := range located {
+		seen[ep.url] = struct{}{}
+	}
+
+	referenced, results := r.resolveCardReferences(ctx, recordCatalogReferences(record, catalogTypeMCPCard), seen)
+	located = append(located, referenced...)
+
+	if len(located) == 0 && len(results) == 0 {
 		skipped := &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no remote MCP endpoint found",
@@ -42,14 +55,12 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 		return skipped, []*ScanResult{skipped}
 	}
 
-	results := make([]*ScanResult, 0, len(located)*len(endpointSubcommands))
-
 	for _, locatedEndpoint := range located {
 		endpoint := locatedEndpoint.url
 		target := locatedEndpoint.target
 
 		if err := validateEndpointURL(endpoint, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport); err != nil {
-			mcpLogger.Warn("rejected MCP endpoint URL, skipping", "url", endpoint, "error", err)
+			mcpLogger.Warn("rejected MCP endpoint URL, skipping", "url", logSafe(endpoint), "error", logSafe(err.Error()))
 
 			skipped := &ScanResult{
 				Target:        target,
@@ -84,7 +95,7 @@ func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpo
 
 	rawOutput, err := runMCPScannerEndpoint(ctx, r.cfg.ProcessTimeout, r.cfg.CLIPath, subcommand, endpoint)
 	if err != nil {
-		mcpLogger.Warn("mcp-scanner endpoint subcommand failed, skipping", "subcommand", subcommand, "url", endpoint, "error", err)
+		mcpLogger.Warn("mcp-scanner endpoint subcommand failed, skipping", "subcommand", subcommand, "url", logSafe(endpoint), "error", logSafe(err.Error()))
 
 		result := &ScanResult{
 			Skipped:       true,
@@ -98,7 +109,7 @@ func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpo
 
 	result, err := parseMCPOutput(rawOutput)
 	if err != nil {
-		mcpLogger.Warn("mcp-scanner endpoint subcommand produced unparsable output, skipping", "subcommand", subcommand, "url", endpoint, "error", err)
+		mcpLogger.Warn("mcp-scanner endpoint subcommand produced unparsable output, skipping", "subcommand", subcommand, "url", logSafe(endpoint), "error", logSafe(err.Error()))
 
 		result := &ScanResult{
 			Skipped:       true,
@@ -117,6 +128,12 @@ func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpo
 	result.setInvocation(invoked)
 
 	return result
+}
+
+// logSafe strips line breaks from a value that comes from a record or from a
+// server the record names, so that logging it cannot forge extra log lines.
+func logSafe(value string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(value, "\n", ""), "\r", "")
 }
 
 // classifyEndpointError maps an endpoint scan error to a FailureReason.

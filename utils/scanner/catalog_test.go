@@ -117,6 +117,32 @@ func TestRecordCatalogEntries_DocumentInArtifactData(t *testing.T) {
 	}
 }
 
+func TestRecordCatalogReferences_URLOnlyEntriesOfRequestedType(t *testing.T) {
+	t.Parallel()
+
+	rec := catalogRecord(t, map[string]any{
+		"specVersion": "1.0",
+		"entries": []any{
+			map[string]any{"type": catalogTypeMCPCard, "url": "https://a.example/card.json", "digest": "sha256:aa"},
+			// Inline data wins over the url, so this is an entry, not a reference.
+			map[string]any{"type": catalogTypeMCPCard, "url": "https://b.example/card.json", "data": map[string]any{"name": "b"}},
+			map[string]any{"type": catalogTypeA2ACard, "url": "https://c.example/agent.json"},
+			map[string]any{"type": catalogTypeMCPCard, "url": "https://d.example/card.json", "data": nil},
+			map[string]any{"type": catalogTypeMCPCard},
+		},
+	})
+
+	got := recordCatalogReferences(rec, catalogTypeMCPCard)
+	want := []catalogReference{
+		{target: "/modules/1/artifact/json/entries/0", url: "https://a.example/card.json", digest: "sha256:aa"},
+		{target: "/modules/1/artifact/json/entries/3", url: "https://d.example/card.json"},
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("references = %+v, want %+v", got, want)
+	}
+}
+
 func TestRecordCatalogEntries_URLOnlyArtifactHasNoEntries(t *testing.T) {
 	t.Parallel()
 
