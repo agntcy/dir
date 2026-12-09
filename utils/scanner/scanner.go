@@ -212,7 +212,17 @@ type ScanResult struct {
 	// under that module extends the pointer. A merged result leaves it empty;
 	// the invocations returned alongside it carry the pointers.
 	Target string
+	// ScanType distinguishes invocations that share a target. MCP source scans
+	// use ScanTypeBehavioral. MCP endpoint scans use the subcommand name
+	// (remote, prompts, resources, instructions). Skill and A2A leave it empty;
+	// their targets already differ per invocation. It is stored as
+	// scan_results.scan_type, and together with the target it identifies one
+	// invocation of a scanner.
+	ScanType string
 }
+
+// ScanTypeBehavioral is the scan_results.scan_type of an MCP source scan.
+const ScanTypeBehavioral = "behavioral"
 
 // Invocation statuses. An invocation either ran or it did not. Partial belongs
 // to the merged result, where some invocations ran and some did not.

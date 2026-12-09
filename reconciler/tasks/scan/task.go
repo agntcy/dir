@@ -252,6 +252,7 @@ func invocationRow(result *scanner.ScanResult) *gormdb.ScanResult {
 
 	return &gormdb.ScanResult{
 		Target:        result.Target,
+		ScanType:      result.ScanType,
 		IsSafe:        result.Safe,
 		MaxSeverity:   result.HighestSeverity(),
 		FindingCount:  len(result.Findings),

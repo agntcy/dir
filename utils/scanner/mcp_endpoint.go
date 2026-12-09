@@ -98,6 +98,7 @@ func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpo
 		mcpLogger.Warn("mcp-scanner endpoint subcommand failed, skipping", "subcommand", subcommand, "url", logSafe(endpoint), "error", logSafe(err.Error()))
 
 		result := &ScanResult{
+			ScanType:      subcommand,
 			Skipped:       true,
 			SkippedReason: fmt.Sprintf("%s %s: %s", subcommand, endpoint, err),
 			FailureReason: classifyEndpointError(ctx, err),
@@ -112,6 +113,7 @@ func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpo
 		mcpLogger.Warn("mcp-scanner endpoint subcommand produced unparsable output, skipping", "subcommand", subcommand, "url", logSafe(endpoint), "error", logSafe(err.Error()))
 
 		result := &ScanResult{
+			ScanType:      subcommand,
 			Skipped:       true,
 			SkippedReason: fmt.Sprintf("%s %s: unparsable output: %s", subcommand, endpoint, err),
 			FailureReason: FailureScannerUnparsable,
@@ -121,6 +123,7 @@ func (r *MCPRunner) runEndpointSubcommand(ctx context.Context, subcommand, endpo
 		return result
 	}
 
+	result.ScanType = subcommand
 	result.Findings = tagFindings(subcommand, endpoint, result.Findings)
 	// The analyzers that ran, not the subcommand that ran them; the subcommand
 	// stays traceable through the finding tags.
