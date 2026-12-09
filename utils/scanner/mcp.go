@@ -117,6 +117,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 	repoURL, subfolder := extractSourceInfo(record)
 	if repoURL == "" {
 		return &ScanResult{
+			ScanType:      ScanTypeBehavioral,
 			Skipped:       true,
 			SkippedReason: "no source-code locator found",
 			FailureReason: FailureSourceNotDeclared,
@@ -129,6 +130,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 	// LLM configured from failing every record that declares source code.
 	if !llmConfigured() {
 		return &ScanResult{
+			ScanType:      ScanTypeBehavioral,
 			Skipped:       true,
 			SkippedReason: "no LLM configured for the behavioral analyzer",
 			FailureReason: FailureLLMNotConfigured,
@@ -154,6 +156,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 		}
 
 		return &ScanResult{
+			ScanType:      ScanTypeBehavioral,
 			Skipped:       true,
 			SkippedReason: fmt.Sprintf("git clone failed: %s: %s", repoURL, err),
 			FailureReason: reason,
@@ -184,6 +187,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 
 	// The subcommand selects its own analyzer, so behavioral is the only one
 	// this phase runs.
+	result.ScanType = ScanTypeBehavioral
 	result.Analyzers = []string{"behavioral"}
 	result.setInvocation(scanInvocation{}.
 		arg(r.cfg.CLIPath).

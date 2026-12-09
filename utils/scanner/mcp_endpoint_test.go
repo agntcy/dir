@@ -104,10 +104,26 @@ func TestRun_EndpointScanEnabled_ProducesFindings(t *testing.T) {
 		t.Fatalf("source target = %q", invocations[0].Target)
 	}
 
+	if invocations[0].ScanType != ScanTypeBehavioral {
+		t.Errorf("source scan type = %q", invocations[0].ScanType)
+	}
+
+	gotTypes := make([]string, 0, len(invocations)-1)
 	for _, invocation := range invocations[1:] {
 		if invocation.Target != "/modules/0" {
 			t.Errorf("endpoint target = %q", invocation.Target)
 		}
+
+		gotTypes = append(gotTypes, invocation.ScanType)
+	}
+
+	slices.Sort(gotTypes)
+
+	wantTypes := slices.Clone(endpointSubcommands)
+	slices.Sort(wantTypes)
+
+	if !slices.Equal(gotTypes, wantTypes) {
+		t.Errorf("endpoint scan types = %v, want %v", gotTypes, wantTypes)
 	}
 
 	// 1 endpoint x 4 subcommands, one finding each from the fake CLI.
@@ -574,6 +590,10 @@ func TestMCPRunner_EndpointSubcommand_Success_TagsAndSetsAnalyzer(t *testing.T) 
 
 	if len(got.Findings) != 1 {
 		t.Fatalf("want 1 finding, got %d: %+v", len(got.Findings), got.Findings)
+	}
+
+	if got.ScanType != "prompts" {
+		t.Errorf("scan type = %q, want prompts", got.ScanType)
 	}
 
 	wantPrefix := "[prompts https://ok.example.com/mcp]"
