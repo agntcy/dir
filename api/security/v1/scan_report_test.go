@@ -46,6 +46,14 @@ func TestScanReport_RoundTrip(t *testing.T) {
 			},
 		},
 		Analyzers: []string{"static_analyzer"},
+		Entries: []*scanv1.EntryScan{{
+			Identifier:   "urn:example:weather",
+			Version:      "1.2.0",
+			IsSafe:       false,
+			MaxSeverity:  scanv1.Severity_SEVERITY_HIGH,
+			Status:       scanv1.ScanStatus_SCAN_STATUS_PARTIAL,
+			FindingCount: 2,
+		}},
 	}
 
 	ref, err := original.MarshalReferrer()
@@ -85,6 +93,24 @@ func TestScanReport_RoundTrip(t *testing.T) {
 	f := restored.GetFindings()[0]
 	if f.GetRuleId() != "RULE_001" || f.GetCategory() != "tool_poisoning" {
 		t.Errorf("Finding fields not preserved: %+v", f)
+	}
+
+	assertEntryRoundTrip(t, restored.GetEntries())
+}
+
+func assertEntryRoundTrip(t *testing.T, entries []*scanv1.EntryScan) {
+	t.Helper()
+
+	if len(entries) != 1 {
+		t.Fatalf("Entries count: got %d, want 1", len(entries))
+	}
+
+	entry := entries[0]
+	if entry.GetIdentifier() != "urn:example:weather" || entry.GetVersion() != "1.2.0" ||
+		entry.GetStatus() != scanv1.ScanStatus_SCAN_STATUS_PARTIAL ||
+		entry.GetFindingCount() != 2 || entry.GetIsSafe() ||
+		entry.GetMaxSeverity() != scanv1.Severity_SEVERITY_HIGH {
+		t.Errorf("Entry scan not preserved: %+v", entry)
 	}
 }
 
