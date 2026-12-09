@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"fmt"
+	"mime"
 	"slices"
 
 	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
@@ -20,6 +21,12 @@ const (
 	catalogTypeMCPCard   = "application/mcp-server-card+json"
 	catalogTypeSkillMD   = "application/agent-skills+md"
 	catalogTypeSkillGzip = "application/agent-skills+gzip"
+	catalogTypeAISkill   = "application/ai-skill"
+	// catalogTypeSkillMarkdown is a SKILL.md published as markdown with the
+	// agent skills profile.
+	catalogTypeSkillMarkdown = `text/markdown; profile="urn:air:agent-skills"`
+
+	agentSkillsProfile = "urn:air:agent-skills"
 )
 
 var catalogLogger = logging.Logger("utils/scanner/catalog")
@@ -94,7 +101,7 @@ func catalogEntries(moduleIndex int, mod *typesv1.Module, entryTypes ...string) 
 		if data := inlineData(entry); data != nil {
 			entries = append(entries, catalogEntry{
 				target:    target,
-				entryType: entry.GetFields()["type"].GetStringValue(),
+				entryType: canonicalEntryType(entry.GetFields()["type"].GetStringValue()),
 				data:      data,
 			})
 		}
@@ -140,12 +147,30 @@ func forEachCatalogEntry(moduleIndex int, mod *typesv1.Module, entryTypes []stri
 
 	for entryIndex, value := range document.GetFields()["entries"].GetListValue().GetValues() {
 		entry := value.GetStructValue()
-		if !slices.Contains(entryTypes, entry.GetFields()["type"].GetStringValue()) {
+		if !slices.Contains(entryTypes, canonicalEntryType(entry.GetFields()["type"].GetStringValue())) {
 			continue
 		}
 
 		fn(fmt.Sprintf("%s/entries/%d", base, entryIndex), entry)
 	}
+}
+
+// canonicalEntryType returns the media type an entry's type is matched by:
+// lowercased and without parameters, so "Application/MCP-Server-Card+JSON;
+// charset=utf-8" is an MCP server card. The agent skills profile of
+// text/markdown is the exception, since that parameter is what makes the
+// markdown a skill. A type that does not parse is returned unchanged.
+func canonicalEntryType(raw string) string {
+	mediaType, params, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return raw
+	}
+
+	if mediaType == "text/markdown" && params["profile"] == agentSkillsProfile {
+		return catalogTypeSkillMarkdown
+	}
+
+	return mediaType
 }
 
 // inlineData returns the entry's inline artifact, or nil when it has none.

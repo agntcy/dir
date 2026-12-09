@@ -43,8 +43,11 @@ func NewTask(config Config, db types.DatabaseAPI, store types.StoreAPI, refStore
 			AllowInsecureTransport: config.AllowInsecureTransport,
 		}),
 		scanner.NewSkillRunner(scanner.SkillConfig{
-			CLIPath:        config.GetSkillCLIPath(),
-			ProcessTimeout: config.GetProcessTimeout(),
+			CLIPath:                config.GetSkillCLIPath(),
+			ProcessTimeout:         config.GetProcessTimeout(),
+			DisableURLFetch:        config.DisableEndpointScan,
+			AllowPrivateEndpoints:  config.AllowPrivateEndpoints,
+			AllowInsecureTransport: config.AllowInsecureTransport,
 		}),
 		scanner.NewA2ARunner(scanner.A2AConfig{
 			CLIPath:        config.GetA2ACLIPath(),

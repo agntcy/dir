@@ -71,7 +71,7 @@ func cardRefEntry(url, digest string) map[string]any {
 }
 
 // runnerWithCards returns an MCPRunner whose card fetches are served by fetcher.
-func runnerWithCards(t *testing.T, cfg MCPConfig, fetcher cardFetcher) *MCPRunner {
+func runnerWithCards(t *testing.T, cfg MCPConfig, fetcher documentFetcher) *MCPRunner {
 	t.Helper()
 
 	cfg.CLIPath = fakeCLIPath(t)

@@ -36,14 +36,29 @@ type SkillConfig struct {
 	// ProcessTimeout bounds each skill-scanner process. Zero means no bound
 	// beyond the context passed to Run.
 	ProcessTimeout time.Duration
+
+	// DisableURLFetch turns off fetching the skills AI Catalog entries point
+	// to by url, leaving only the skills the record carries.
+	DisableURLFetch bool
+
+	// AllowPrivateEndpoints and AllowInsecureTransport apply the MCP endpoint
+	// policy to skill URLs: private addresses and plain http are refused
+	// unless the operator allows them.
+	AllowPrivateEndpoints  bool
+	AllowInsecureTransport bool
 }
+
+// skillEntryTypes are the AI Catalog entry types that carry or point to a
+// skill.
+var skillEntryTypes = []string{catalogTypeSkillMD, catalogTypeSkillGzip, catalogTypeAISkill, catalogTypeSkillMarkdown}
 
 // SkillRunner invokes skill-scanner to scan agent skill directories: the
 // agentskills module's artifact and the skill entries of AI Catalog modules.
 // Each skill is extracted to a temporary directory and scanned with
 // `skill-scanner scan`.
 type SkillRunner struct {
-	cfg SkillConfig
+	cfg   SkillConfig
+	fetch documentFetcher
 }
 
 // NewSkillRunner creates a SkillRunner. If cfg.CLIPath is empty, DefaultSkillCLIPath is used.
@@ -52,18 +67,37 @@ func NewSkillRunner(cfg SkillConfig) *SkillRunner {
 		cfg.CLIPath = DefaultSkillCLIPath
 	}
 
-	return &SkillRunner{cfg: cfg}
+	return &SkillRunner{cfg: cfg, fetch: newDocumentFetcher(cfg.AllowPrivateEndpoints, cfg.AllowInsecureTransport)}
 }
 
 // Name returns the runner name.
 func (r *SkillRunner) Name() string { return "skill" }
 
-// Run scans every skill in the record: the agentskills module's bundle and each
-// inline skill entry of an AI Catalog module. Each skill is extracted to a
-// temporary directory and scanned with `skill-scanner scan`.
+// Run scans every skill in the record: the agentskills module's bundle, each
+// inline skill entry of an AI Catalog module, and each skill an entry points
+// to by url. Each skill is extracted to a temporary directory and scanned with
+// `skill-scanner scan`.
+//
+// A fetched SKILL.md is only the skill's instructions, not the files it
+// bundles, so its entry also gets a skipped invocation saying so, and the scan
+// reads as partial. A skill that cannot be fetched is a skipped invocation for
+// its entry.
 func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
 	artifacts := locateSkillArtifacts(record)
+
+	var unusable []*ScanResult
+
+	if !r.cfg.DisableURLFetch {
+		fetched, skipped := r.fetchSkillReferences(ctx, recordCatalogReferences(record, skillEntryTypes...))
+		artifacts = append(artifacts, fetched...)
+		unusable = skipped
+	}
+
 	if len(artifacts) == 0 {
+		if len(unusable) > 0 {
+			return merge(unusable), unusable, nil
+		}
+
 		return oneInvocation("", &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no agentskills module found",
@@ -76,9 +110,30 @@ func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResu
 		targets[i] = artifact.target
 	}
 
-	return scanTargets(ctx, targets, func(i int) (*ScanResult, error) {
+	result, invocations, err := scanTargets(ctx, targets, func(i int) (*ScanResult, error) {
 		return r.scanArtifact(ctx, artifacts[i].raw)
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	for _, artifact := range artifacts {
+		if artifact.uncovered != "" {
+			invocations = append(invocations, &ScanResult{
+				Target:        artifact.target,
+				Skipped:       true,
+				SkippedReason: artifact.uncovered,
+				FailureReason: FailureArtifactMissing,
+			})
+		}
+	}
+
+	invocations = append(invocations, unusable...)
+	if len(invocations) == len(targets) {
+		return result, invocations, nil
+	}
+
+	return merge(invocations), invocations, nil
 }
 
 // scanArtifact runs skill-scanner against one skill: SKILL.md content, or a
@@ -122,6 +177,8 @@ func (r *SkillRunner) scanArtifact(ctx context.Context, raw []byte) (*ScanResult
 type skillArtifact struct {
 	target string
 	raw    []byte
+	// uncovered says what part of the skill the scan cannot see, or is empty.
+	uncovered string
 }
 
 // locateSkillArtifacts returns the agentskills module's artifact, followed by
@@ -133,7 +190,7 @@ func locateSkillArtifacts(record *corev1.Record) []skillArtifact {
 		artifacts = append(artifacts, skillArtifact{target: target, raw: raw})
 	}
 
-	for _, entry := range recordCatalogEntries(record, catalogTypeSkillMD, catalogTypeSkillGzip) {
+	for _, entry := range recordCatalogEntries(record, skillEntryTypes...) {
 		if raw := entrySkillContent(entry); raw != nil {
 			artifacts = append(artifacts, skillArtifact{target: entry.target, raw: raw})
 		}

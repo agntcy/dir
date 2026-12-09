@@ -70,7 +70,7 @@ type MCPConfig struct {
 // endpoint must not fail an otherwise-clean source scan.
 type MCPRunner struct {
 	cfg   MCPConfig
-	fetch cardFetcher
+	fetch documentFetcher
 }
 
 // NewMCPRunner creates an MCPRunner. If cfg.CLIPath is empty, DefaultMCPCLIPath is used.
@@ -79,7 +79,7 @@ func NewMCPRunner(cfg MCPConfig) *MCPRunner {
 		cfg.CLIPath = DefaultMCPCLIPath
 	}
 
-	return &MCPRunner{cfg: cfg, fetch: newCardFetcher(cfg)}
+	return &MCPRunner{cfg: cfg, fetch: newDocumentFetcher(cfg.AllowPrivateEndpoints, cfg.AllowInsecureTransport)}
 }
 
 // Name returns the runner name.

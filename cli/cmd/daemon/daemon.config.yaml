@@ -223,17 +223,18 @@ reconciler:
     a2a_cli_path: "a2a-scanner"
     # The MCP scan has a second phase that connects to the live endpoints a
     # record declares, including those listed by MCP server cards that AI
-    # Catalog entries point to by url. Turn it off where the reconciler must
-    # not make outbound connections to third-party servers.
+    # Catalog entries point to by url. The skill scan likewise fetches the
+    # skills entries point to by url. Turn this off where the reconciler must
+    # not make outbound connections to third-party servers; it stops both.
     disable_endpoint_scan: false
-    # Endpoints on loopback, link-local, private, and other reserved ranges are
-    # refused by default, because endpoint URLs come from published records.
-    # Turn this on for self-hosted deployments where the directory and its MCP
-    # servers share a private network.
+    # Endpoints, card URLs, and skill URLs on loopback, link-local, private,
+    # and other reserved ranges are refused by default, because they come from
+    # published records. Turn this on for self-hosted deployments where the
+    # directory and its MCP servers share a private network.
     allow_private_endpoints: false
-    # Permit plain http endpoints. Separate from allow_private_endpoints so
-    # that reaching a private endpoint does not also allow cleartext scans of
-    # public hosts.
+    # Permit plain http endpoints and URLs. Separate from
+    # allow_private_endpoints so that reaching a private endpoint does not also
+    # allow cleartext scans of public hosts.
     allow_insecure_transport: false
   # Evaluates records against the policy.evaluations entries and stores the
   # verdicts read paths filter on. Off: enabling it with no evaluation policy
