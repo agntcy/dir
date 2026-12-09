@@ -67,7 +67,7 @@ func skillRefEntry(entryType, url, digest string) map[string]any {
 	return entry
 }
 
-func skillCatalogRecord(t *testing.T, entries ...any) *corev1.Record {
+func catalogRecordWithEntries(t *testing.T, entries ...any) *corev1.Record {
 	t.Helper()
 
 	return recordFromMap(t, map[string]any{
@@ -145,7 +145,7 @@ func TestSkillRun_FetchedSkillMDIsPartial(t *testing.T) {
 	fetcher := &fakeCardFetcher{bodies: map[string]string{rawURL: skillMD}}
 	r := runnerWithSkills(t, SkillConfig{}, fetcher)
 
-	got, invocations, err := r.Run(context.Background(), skillCatalogRecord(t, skillRefEntry(catalogTypeAISkill, pageURL, sha256Digest(skillMD))))
+	got, invocations, err := r.Run(context.Background(), catalogRecordWithEntries(t, skillRefEntry(catalogTypeAISkill, pageURL, sha256Digest(skillMD))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestSkillRun_FetchedBundleIsComplete(t *testing.T) {
 	fetcher := &fakeCardFetcher{bodies: map[string]string{bundleURL: bundle}}
 	r := runnerWithSkills(t, SkillConfig{}, fetcher)
 
-	got, invocations, err := r.Run(context.Background(), skillCatalogRecord(t, skillRefEntry(catalogTypeSkillGzip, bundleURL, sha256Digest(bundle))))
+	got, invocations, err := r.Run(context.Background(), catalogRecordWithEntries(t, skillRefEntry(catalogTypeSkillGzip, bundleURL, sha256Digest(bundle))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestSkillRun_UnusableSkillsAreSkipped(t *testing.T) {
 	}}
 	r := runnerWithSkills(t, SkillConfig{}, fetcher)
 
-	rec := skillCatalogRecord(t,
+	rec := catalogRecordWithEntries(t,
 		skillRefEntry(catalogTypeSkillMD, htmlURL, ""),
 		skillRefEntry(catalogTypeSkillMD, pinnedURL, sha256Digest("something else")),
 		skillRefEntry(catalogTypeSkillMD, missingURL, ""),
@@ -251,7 +251,7 @@ func TestSkillRun_SharedURLFetchedOnce(t *testing.T) {
 	fetcher := &fakeCardFetcher{bodies: map[string]string{skillURL: skillMD}}
 	r := runnerWithSkills(t, SkillConfig{}, fetcher)
 
-	rec := skillCatalogRecord(t,
+	rec := catalogRecordWithEntries(t,
 		skillRefEntry(catalogTypeSkillMD, skillURL, ""),
 		skillRefEntry(catalogTypeAISkill, skillURL, ""),
 	)
@@ -271,7 +271,7 @@ func TestSkillRun_DisableURLFetch(t *testing.T) {
 	fetcher := &fakeCardFetcher{}
 	r := runnerWithSkills(t, SkillConfig{DisableURLFetch: true}, fetcher)
 
-	got, _, err := r.Run(context.Background(), skillCatalogRecord(t, skillRefEntry(catalogTypeSkillMD, "https://skills.example/SKILL.md", "")))
+	got, _, err := r.Run(context.Background(), catalogRecordWithEntries(t, skillRefEntry(catalogTypeSkillMD, "https://skills.example/SKILL.md", "")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestSkillRun_InlineProfiledMarkdownIsScanned(t *testing.T) {
 
 	r := runnerWithSkills(t, SkillConfig{}, &fakeCardFetcher{})
 
-	rec := skillCatalogRecord(t,
+	rec := catalogRecordWithEntries(t,
 		map[string]any{"type": `text/markdown;profile="urn:air:agent-skills"`, "data": skillMD},
 		map[string]any{"type": "text/markdown", "data": "# Not a skill\n"},
 	)

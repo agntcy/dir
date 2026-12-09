@@ -853,8 +853,8 @@ apiserver:
         skill_cli_path: "skill-scanner"
         # The MCP scan connects to the live endpoints a record declares, and
         # fetches the MCP server cards AI Catalog entries point to; the skill
-        # scan fetches the skills entries point to. Set this to turn all of
-        # those outbound connections off.
+        # and A2A scans fetch the skills and agent cards entries point to. Set
+        # this to turn all of those outbound connections off.
         disable_endpoint_scan: false
         # Endpoints and fetched URLs on loopback, link-local, private, and
         # other reserved ranges are refused by default, since they come from
