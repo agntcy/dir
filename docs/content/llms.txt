@@ -34,6 +34,7 @@ Internet Draft.
 - CLI reference (`dirctl`): https://agntcy.github.io/dir/dir/dir-cli-reference/
 - SDK overview: https://agntcy.github.io/dir/dir/dir-sdk/
 - API reference: https://agntcy.github.io/dir/dir/dir-api-reference/
+- MCP server: https://agntcy.github.io/dir/dir/dir-mcp/
 
 ## Core concepts
 
@@ -62,7 +63,7 @@ Internet Draft.
 ### Extensions
 
 - **Runtime discovery:** Watch Docker/Kubernetes workloads and expose labeled agents via gRPC.
-- **MCP server:** Query the directory from IDEs through the Model Context Protocol.
+- **MCP server:** Query the directory from IDEs through the Model Context Protocol ([docs](https://agntcy.github.io/dir/dir/dir-mcp/)).
 - **Event streaming:** Subscribe to directory change notifications.
 - **GUI:** Browse and manage records interactively.
 
