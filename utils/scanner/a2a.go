@@ -32,6 +32,16 @@ type A2AConfig struct {
 	// ProcessTimeout bounds each a2a-scanner process. Zero means no bound
 	// beyond the context passed to Run.
 	ProcessTimeout time.Duration
+
+	// DisableURLFetch turns off fetching the AgentCards AI Catalog entries
+	// point to by url, leaving only the cards the record carries.
+	DisableURLFetch bool
+
+	// AllowPrivateEndpoints and AllowInsecureTransport apply the MCP endpoint
+	// policy to card URLs: private addresses and plain http are refused unless
+	// the operator allows them.
+	AllowPrivateEndpoints  bool
+	AllowInsecureTransport bool
 }
 
 // A2ARunner invokes a2a-scanner to scan Agent-to-Agent (A2A) protocol
@@ -39,7 +49,8 @@ type A2AConfig struct {
 // modules. Each card is written to a temporary file and scanned with
 // `a2a-scanner scan-card`.
 type A2ARunner struct {
-	cfg A2AConfig
+	cfg   A2AConfig
+	fetch documentFetcher
 }
 
 // NewA2ARunner creates an A2ARunner. If cfg.CLIPath is empty, DefaultA2ACLIPath is used.
@@ -48,18 +59,33 @@ func NewA2ARunner(cfg A2AConfig) *A2ARunner {
 		cfg.CLIPath = DefaultA2ACLIPath
 	}
 
-	return &A2ARunner{cfg: cfg}
+	return &A2ARunner{cfg: cfg, fetch: newDocumentFetcher(cfg.AllowPrivateEndpoints, cfg.AllowInsecureTransport)}
 }
 
 // Name returns the runner name.
 func (r *A2ARunner) Name() string { return "a2a" }
 
-// Run scans every A2A AgentCard in the record: the a2a module's card and each
-// inline A2A entry of an AI Catalog module. Each card is written to a temporary
-// file and scanned with `a2a-scanner scan-card`.
+// Run scans every A2A AgentCard in the record: the a2a module's card, each
+// inline A2A entry of an AI Catalog module, and each card an entry points to by
+// url. Each card is written to a temporary file and scanned with
+// `a2a-scanner scan-card`. A card that cannot be fetched is a skipped
+// invocation for its entry.
 func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
 	cards := locateA2ACards(record)
+
+	var unusable []*ScanResult
+
+	if !r.cfg.DisableURLFetch {
+		fetched, skipped := r.fetchCardReferences(ctx, recordCatalogReferences(record, catalogTypeA2ACard))
+		cards = append(cards, fetched...)
+		unusable = skipped
+	}
+
 	if len(cards) == 0 {
+		if len(unusable) > 0 {
+			return merge(unusable), unusable, nil
+		}
+
 		return oneInvocation("", &ScanResult{
 			Skipped:       true,
 			SkippedReason: "no A2A agent card found",
@@ -72,9 +98,16 @@ func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult
 		targets[i] = card.target
 	}
 
-	return scanTargets(ctx, targets, func(i int) (*ScanResult, error) {
+	result, invocations, err := scanTargets(ctx, targets, func(i int) (*ScanResult, error) {
 		return r.scanCard(ctx, cards[i].card)
 	})
+	if err != nil || len(unusable) == 0 {
+		return result, invocations, err
+	}
+
+	invocations = append(invocations, unusable...)
+
+	return merge(invocations), invocations, nil
 }
 
 // scanCard runs a2a-scanner against one AgentCard.
