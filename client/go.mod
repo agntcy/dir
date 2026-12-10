@@ -21,7 +21,7 @@ require (
 	github.com/multiformats/go-multibase v0.3.0
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/sigstore/cosign/v3 v3.1.6
-	github.com/sigstore/protobuf-specs v0.5.3-0.20261112181914-a84bc5ff572a
+	github.com/sigstore/protobuf-specs v0.5.3-0.20261208155605-835da66e062c
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sigstore/sigstore-go v1.4.1
 	github.com/spf13/viper v1.21.0
