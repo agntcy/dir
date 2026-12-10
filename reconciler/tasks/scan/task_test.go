@@ -84,3 +84,20 @@ func TestScanSchedule_RetryCapDependsOnFault(t *testing.T) {
 		})
 	}
 }
+
+func TestOneLine(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"no A2A agent card found": "no A2A agent card found",
+		"first\nsecond":           "first second",
+		"first\r\nsecond\rthird":  "first  second third",
+		"":                        "",
+	}
+
+	for text, want := range tests {
+		if got := oneLine(text); got != want {
+			t.Errorf("oneLine(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
