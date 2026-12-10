@@ -29,7 +29,7 @@ func TestValidateOutputFormat(t *testing.T) {
 func TestPrintImportResultJSONLReplacesSummary(t *testing.T) {
 	withOutputFormat(t, outputFormatJSONL, false)
 
-	cmd, stdout := newOutputCmd()
+	cmd, stdout, stderr := newOutputCmd()
 	result := &types.ImportResult{
 		TotalRecords:  3,
 		ImportedCount: 1,
@@ -48,6 +48,8 @@ func TestPrintImportResultJSONLReplacesSummary(t *testing.T) {
 	out := stdout.String()
 	assert.NotContains(t, out, "Import Summary")
 	assert.NotContains(t, out, "fetch error")
+	assert.Contains(t, stderr.String(), "fetch error: registry unavailable")
+	assert.NotContains(t, stderr.String(), "dry run")
 
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	require.Len(t, lines, 3)
@@ -59,7 +61,7 @@ func TestPrintImportResultJSONLReplacesSummary(t *testing.T) {
 func TestPrintImportResultJSONLPreview(t *testing.T) {
 	withOutputFormat(t, outputFormatJSONL, true)
 
-	cmd, stdout := newOutputCmd()
+	cmd, stdout, stderr := newOutputCmd()
 	result := &types.ImportResult{
 		OutputDir: "import-dry-run-test",
 		Records: []types.ImportRecord{
@@ -70,27 +72,47 @@ func TestPrintImportResultJSONLPreview(t *testing.T) {
 	require.NoError(t, printImportResult(cmd, result))
 
 	out := stdout.String()
+	errOut := stderr.String()
+
 	assert.NotContains(t, out, "dry run")
 	assert.NotContains(t, out, "import-dry-run-test")
+	assert.Contains(t, errOut, "This was a dry run. No records were actually imported.")
+	assert.Contains(t, errOut, "Records saved to directory: import-dry-run-test")
 	assert.JSONEq(t, `{"index":0,"cid":"bafypreview","importStatus":"preview"}`, strings.TrimSpace(out))
+}
+
+func TestPrintImportResultJSONLFetchErrorWithoutRecords(t *testing.T) {
+	withOutputFormat(t, outputFormatJSONL, false)
+
+	cmd, stdout, stderr := newOutputCmd()
+	result := &types.ImportResult{
+		Errors: []error{errors.New("fetch error: registry unavailable")},
+	}
+
+	require.NoError(t, printImportResult(cmd, result))
+
+	assert.Empty(t, stdout.String())
+	assert.Contains(t, stderr.String(), "fetch error: registry unavailable")
 }
 
 func TestPrintImportResultJSONLEmpty(t *testing.T) {
 	withOutputFormat(t, outputFormatJSONL, false)
 
-	cmd, stdout := newOutputCmd()
+	cmd, stdout, stderr := newOutputCmd()
 
 	require.NoError(t, printImportResult(cmd, &types.ImportResult{}))
 	assert.Empty(t, stdout.String())
+	assert.Empty(t, stderr.String())
 }
 
 func TestPrintImportResultHumanSummary(t *testing.T) {
 	withOutputFormat(t, outputFormatHuman, false)
 
-	cmd, stdout := newOutputCmd()
+	cmd, stdout, stderr := newOutputCmd()
 	result := &types.ImportResult{
 		TotalRecords:  1,
 		ImportedCount: 1,
+		Errors:        []error{errors.New("fetch error: registry unavailable")},
 		Records: []types.ImportRecord{
 			{Index: 0, CID: "bafyimported", ImportStatus: types.ImportStatusImported},
 		},
@@ -101,18 +123,21 @@ func TestPrintImportResultHumanSummary(t *testing.T) {
 	out := stdout.String()
 	assert.Contains(t, out, "=== Import Summary ===")
 	assert.Contains(t, out, "Imported:        1")
+	assert.Contains(t, out, "fetch error: registry unavailable")
 	assert.NotContains(t, out, "bafyimported")
+	assert.Empty(t, stderr.String())
 }
 
 func TestPrintImportResultRejectsUnknownFormat(t *testing.T) {
 	withOutputFormat(t, "raw", false)
 
-	cmd, stdout := newOutputCmd()
+	cmd, stdout, stderr := newOutputCmd()
 	err := printImportResult(cmd, &types.ImportResult{})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported output format")
 	assert.Empty(t, stdout.String())
+	assert.Empty(t, stderr.String())
 }
 
 func withOutputFormat(t *testing.T, format string, dryRun bool) {
@@ -128,11 +153,13 @@ func withOutputFormat(t *testing.T, format string, dryRun bool) {
 	})
 }
 
-func newOutputCmd() (*cobra.Command, *bytes.Buffer) {
+func newOutputCmd() (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
 	cmd := &cobra.Command{}
 	stdout := &bytes.Buffer{}
-	cmd.SetOut(stdout)
-	cmd.SetErr(&bytes.Buffer{})
+	stderr := &bytes.Buffer{}
 
-	return cmd, stdout
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+
+	return cmd, stdout, stderr
 }
