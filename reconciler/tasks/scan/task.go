@@ -152,13 +152,13 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 				// Nothing of this runner's type to scan. Recording it would
 				// mark every MCP-only record as failed for the skill and a2a
 				// runners.
-				logger.Debug("Runner not applicable to record", "runner", r.Name(), "cid", recordCID, "reason", result.SkippedReason)
+				logger.Debug("Runner not applicable to record", "runner", r.Name(), "cid", recordCID, "reason", oneLine(result.SkippedReason))
 
 				continue
 			}
 
 			logger.Warn("Runner could not scan record", "runner", r.Name(), "cid", recordCID,
-				"reason", result.FailureReason, "detail", result.SkippedReason)
+				"reason", result.FailureReason, "detail", oneLine(result.SkippedReason))
 
 			t.recordOutcome(recordCID, r.Name(), result, invocations, nil)
 
@@ -450,4 +450,11 @@ func toProtoSeverity(s scanner.FindingSeverity) scanv1.Severity {
 	}
 
 	return scanv1.Severity_SEVERITY_INFO
+}
+
+// oneLine keeps scanner output on one line. SkippedReason can carry text from
+// the record (a repository URL) or from a server the record names (an error
+// body), so logging it raw would let that party forge extra log entries.
+func oneLine(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
 }
