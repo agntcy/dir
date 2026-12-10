@@ -5711,6 +5711,13 @@ dirctl<span class="w"> </span>info<span class="w"> </span>cisco.com/agent:v1.0.0
 <td>-</td>
 </tr>
 <tr>
+<td><code>--output</code>, <code>-o</code></td>
+<td>-</td>
+<td>Output format. <code>human</code> prints the import summary. <code>jsonl</code> prints one result object per line (<code>index</code>, <code>cid</code>, <code>importStatus</code>, and <code>error</code> when set) instead of the summary. <code>importStatus</code> is <code>imported</code>, <code>skipped</code>, <code>failed</code>, or <code>preview</code></td>
+<td>No</td>
+<td><code>human</code></td>
+</tr>
+<tr>
 <td><code>--filter</code></td>
 <td>-</td>
 <td>Registry-specific filters (key=value, repeatable)</td>
@@ -5804,6 +5811,9 @@ dirctl<span class="w"> </span>info<span class="w"> </span>cisco.com/agent:v1.0.0
 <summary>Example</summary>
 <div class="highlight"><pre><span></span><code><span class="c1"># Import from MCP registry</span>
 dirctl<span class="w"> </span>import<span class="w"> </span>--type<span class="o">=</span>mcp-registry<span class="w"> </span>--url<span class="o">=</span>https://registry.modelcontextprotocol.io/v0.1
+
+<span class="c1"># Print one JSON object per record instead of the summary</span>
+dirctl<span class="w"> </span>import<span class="w"> </span>--type<span class="o">=</span>mcp<span class="w"> </span>--file-path<span class="o">=</span>./servers.json<span class="w"> </span>--output<span class="o">=</span>jsonl
 
 <span class="c1"># Import with debug output (shows detailed diagnostics for failures)</span>
 dirctl<span class="w"> </span>import<span class="w"> </span>--type<span class="o">=</span>mcp-registry<span class="w"> </span><span class="se">\</span>
