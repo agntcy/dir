@@ -79,7 +79,7 @@ require (
 	github.com/agentnameservice/ans-sdk-go v0.1.20 // indirect
 	github.com/agext/levenshtein v1.2.3 // indirect
 	github.com/agnivade/levenshtein v1.2.1 // indirect
-	github.com/agntcy/dir-importer v1.5.7-0.20261202172459-c604d0ed41d6 // indirect
+	github.com/agntcy/dir-importer v1.5.7-0.20261210133855-2ce2262fe44e // indirect
 	github.com/agntcy/dir-runtime/discovery v1.6.0 // indirect
 	github.com/agntcy/dir-runtime/server v1.6.0 // indirect
 	github.com/agntcy/dir-runtime/store v1.6.0 // indirect
