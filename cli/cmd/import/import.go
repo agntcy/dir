@@ -17,6 +17,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	outputFormatHuman = "human"
+	outputFormatJSONL = "jsonl"
+)
+
+// validateOutputFormat allow-lists --output. The value selects a printer; it is
+// never used as a path or a command.
+func validateOutputFormat(format string) error {
+	switch format {
+	case outputFormatHuman, outputFormatJSONL:
+		return nil
+	default:
+		return fmt.Errorf("unsupported output format %q: supported formats are %s and %s", format, outputFormatHuman, outputFormatJSONL)
+	}
+}
+
 var Command = &cobra.Command{
 	Use:   "import",
 	Short: "Import MCP, A2A, Agent Skill, or OASF records into DIR from a registry, file, or directory",
@@ -48,6 +64,8 @@ Examples:
   dirctl import --type=agent-skill --file-path=./my-skill
 
   dirctl import --type=mcp-registry --url=https://registry.modelcontextprotocol.io/v0.1 --sign --key=./cosign.key
+
+  dirctl import --type=mcp --file-path=./servers.json --output=jsonl
 `,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runImport(cmd)
@@ -55,6 +73,10 @@ Examples:
 }
 
 func runImport(cmd *cobra.Command) error {
+	if err := validateOutputFormat(opts.OutputFormat); err != nil {
+		return err
+	}
+
 	c, ok := ctxUtils.GetClientFromContext(cmd.Context())
 	if !ok {
 		return errors.New("failed to get client from context")
@@ -109,19 +131,50 @@ func runImport(cmd *cobra.Command) error {
 		result = importer.Run(cmd.Context())
 	}
 
-	printSummary(cmd, result)
-
-	if opts.OutputCIDFile != "" && len(result.ImportedCIDs) > 0 {
-		content := strings.Join(result.ImportedCIDs, "\n") + "\n"
-
-		if err := os.WriteFile(opts.OutputCIDFile, []byte(content), 0o600); err != nil { //nolint:mnd
-			return fmt.Errorf("failed to write CIDs to file: %w", err)
-		}
-
-		presenter.Printf(cmd, "CIDs written to: %s\n", opts.OutputCIDFile)
+	if err := printImportResult(cmd, result); err != nil {
+		return err
 	}
 
+	return writeImportedCIDs(cmd, result.ImportedCIDs)
+}
+
+// writeImportedCIDs writes one CID per line when --output-cids is set and the
+// import produced CIDs. The confirmation goes to stderr under --output=jsonl,
+// so the result stream stays one JSON object per line.
+func writeImportedCIDs(cmd *cobra.Command, cids []string) error {
+	if opts.OutputCIDFile == "" || len(cids) == 0 {
+		return nil
+	}
+
+	content := strings.Join(cids, "\n") + "\n"
+
+	if err := os.WriteFile(opts.OutputCIDFile, []byte(content), 0o600); err != nil { //nolint:mnd
+		return fmt.Errorf("failed to write CIDs to file: %w", err)
+	}
+
+	presenter.PrintSmartf(cmd, "CIDs written to: %s\n", opts.OutputCIDFile)
+
 	return nil
+}
+
+// printImportResult writes the human summary, or one JSON object per record when
+// --output=jsonl. JSONL replaces the summary: each line is an imported, skipped,
+// failed, or previewed record (index, cid, importStatus, error).
+func printImportResult(cmd *cobra.Command, result *types.ImportResult) error {
+	switch opts.OutputFormat {
+	case outputFormatJSONL:
+		if err := types.WriteImportRecordsJSONL(cmd.OutOrStdout(), result.Records); err != nil {
+			return fmt.Errorf("failed to write import results: %w", err)
+		}
+
+		return nil
+	case outputFormatHuman:
+		printSummary(cmd, result)
+
+		return nil
+	default:
+		return fmt.Errorf("unsupported output format %q", opts.OutputFormat)
+	}
 }
 
 func printSummary(cmd *cobra.Command, result *types.ImportResult) {

@@ -17,6 +17,7 @@ type options struct {
 	TypeFlag      string
 	Sign          bool
 	OutputCIDFile string
+	OutputFormat  string
 	ConfigFile    string
 
 	// implicitConfigFile is the default config file used when --config is not
@@ -47,6 +48,7 @@ func init() {
 	// Signing flags
 	flags.BoolVar(&opts.Sign, "sign", false, "Sign records after pushing")
 	flags.StringVar(&opts.OutputCIDFile, "output-cids", "", "File to write imported CIDs (one per line, for deferred signing)")
+	flags.StringVarP(&opts.OutputFormat, "output", "o", outputFormatHuman, "Output format: human (summary) or jsonl (one result object per line)")
 	signcmd.AddSigningFlags(flags)
 
 	// Common flags
