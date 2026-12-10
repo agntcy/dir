@@ -6,7 +6,7 @@ name = "dir-docs"
 version = "0.1.0"
 description = "Directory documentation (MkDocs)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "mkdocs>=1.6,<2",
     "mkdocs-material>=9.7,<10",
@@ -21,3 +21,8 @@ dependencies = [
     "codespell>=2.2.0",
     "pymarkdownlnt>=0.9.0",
 ]
+
+[tool.uv]
+# wcmatch <= 11.1 has a polynomial-time ReDoS (GHSA-53pm-wgxf-c6qf);
+# mkdocs-include-markdown-plugin depends on it unpinned.
+constraint-dependencies = ["wcmatch>=11.2"]
