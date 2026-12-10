@@ -16,7 +16,7 @@ replace github.com/libp2p/go-libp2p => github.com/libp2p/go-libp2p v0.51.0
 
 require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261127081811-0c14deca96eb.2
-	github.com/agntcy/dir-importer v1.5.7-0.20261202172459-c604d0ed41d6
+	github.com/agntcy/dir-importer v1.5.7-0.20261210133855-2ce2262fe44e
 	github.com/agntcy/dir-runtime/discovery v1.6.0
 	github.com/agntcy/dir-runtime/server v1.6.0
 	github.com/agntcy/dir-runtime/store v1.6.0
