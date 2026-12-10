@@ -187,6 +187,56 @@ func inlineData(entry *structpb.Struct) *structpb.Value {
 	return data
 }
 
+// CatalogEntryName is the identity of one AI Catalog entry. Identifier is
+// unique within a catalog on its own when Version is empty, and together with
+// Version when the entry sets one.
+type CatalogEntryName struct {
+	Identifier string
+	Version    string
+}
+
+// CatalogEntryNames maps each AI Catalog entry's JSON pointer to its name.
+// Scanners record that pointer as a ScanResult target. An entry with no
+// identifier is omitted, and nested catalogs are not walked: a nested entry
+// is data of its parent, not an entry of this record's catalog.
+func CatalogEntryNames(record *corev1.Record) map[string]CatalogEntryName {
+	names := make(map[string]CatalogEntryName)
+
+	for moduleIndex, mod := range recordModules(record) {
+		if mod.GetName() != aiCatalogModuleName {
+			continue
+		}
+
+		document, base := catalogDocument(moduleIndex, mod.GetArtifact())
+		if document == nil {
+			continue
+		}
+
+		for entryIndex, value := range document.GetFields()["entries"].GetListValue().GetValues() {
+			entry := value.GetStructValue()
+			if entry == nil {
+				continue
+			}
+
+			identifier := entry.GetFields()["identifier"].GetStringValue()
+			if identifier == "" {
+				continue
+			}
+
+			names[fmt.Sprintf("%s/entries/%d", base, entryIndex)] = CatalogEntryName{
+				Identifier: identifier,
+				Version:    entry.GetFields()["version"].GetStringValue(),
+			}
+		}
+	}
+
+	if len(names) == 0 {
+		return nil
+	}
+
+	return names
+}
+
 // catalogDocument returns the AI Catalog document an artifact carries and the
 // target it lives at. A descriptor with only urls has no document to read.
 func catalogDocument(moduleIndex int, artifact *typesv1.Descriptor) (*structpb.Struct, string) {

@@ -357,3 +357,38 @@ func TestScanTargets_EveryTargetFails(t *testing.T) {
 		t.Errorf("an errored run returns no invocations, got %d", len(invocations))
 	}
 }
+
+func TestCatalogEntryNames(t *testing.T) {
+	t.Parallel()
+
+	rec := catalogRecord(t, map[string]any{
+		"specVersion": "1.0",
+		"entries": []any{
+			map[string]any{"identifier": "urn:example:weather", "version": "1.2.0", "type": catalogTypeMCPCard, "data": map[string]any{"name": "weather"}},
+			map[string]any{"identifier": "urn:example:cards", "type": catalogTypeA2ACard, "url": "https://example.com/card.json"},
+			map[string]any{"type": catalogTypeMCPCard, "data": map[string]any{"name": "nameless"}},
+			map[string]any{"identifier": "urn:example:outer", "type": "application/ai-catalog+json", "data": map[string]any{
+				"entries": []any{
+					map[string]any{"identifier": "urn:example:nested", "type": catalogTypeMCPCard, "data": map[string]any{"name": "nested"}},
+				},
+			}},
+		},
+	})
+
+	got := CatalogEntryNames(rec)
+	want := map[string]CatalogEntryName{
+		"/modules/1/artifact/json/entries/0": {Identifier: "urn:example:weather", Version: "1.2.0"},
+		"/modules/1/artifact/json/entries/1": {Identifier: "urn:example:cards"},
+		"/modules/1/artifact/json/entries/3": {Identifier: "urn:example:outer"},
+	}
+
+	if len(got) != len(want) {
+		t.Fatalf("names = %+v, want %+v", got, want)
+	}
+
+	for target, name := range want {
+		if got[target] != name {
+			t.Errorf("target %s = %+v, want %+v", target, got[target], name)
+		}
+	}
+}
