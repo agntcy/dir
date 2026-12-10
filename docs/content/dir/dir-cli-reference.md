@@ -1320,7 +1320,7 @@ enricher:
 
 #### LLM enrichment
 
-Runs an LLM with tool-calling support against the OASF schema tools exposed by the [`dir-mcp`](https://github.com/agntcy/dir-mcp) server. Produces the most semantically accurate skill and domain assignments but requires LLM credentials or a local runtime.
+Runs an LLM with tool-calling support against the OASF schema tools exposed by the [`dir-mcp`](dir-mcp.md) server. Produces the most semantically accurate skill and domain assignments but requires LLM credentials or a local runtime.
 
 **Requirements:**
 
