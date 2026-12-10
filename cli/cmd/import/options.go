@@ -48,7 +48,7 @@ func init() {
 	// Signing flags
 	flags.BoolVar(&opts.Sign, "sign", false, "Sign records after pushing")
 	flags.StringVar(&opts.OutputCIDFile, "output-cids", "", "File to write imported CIDs (one per line, for deferred signing)")
-	flags.StringVarP(&opts.OutputFormat, "output", "o", outputFormatHuman, "Output format: human (summary) or jsonl (one result object per line)")
+	flags.StringVarP(&opts.OutputFormat, "output", "o", outputFormatHuman, "Output format: human (summary) or jsonl (one result object per line; run-level errors and the dry-run note go to stderr)")
 	signcmd.AddSigningFlags(flags)
 
 	// Common flags

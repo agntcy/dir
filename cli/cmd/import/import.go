@@ -159,13 +159,17 @@ func writeImportedCIDs(cmd *cobra.Command, cids []string) error {
 
 // printImportResult writes the human summary, or one JSON object per record when
 // --output=jsonl. JSONL replaces the summary: each line is an imported, skipped,
-// failed, or previewed record (index, cid, importStatus, error).
+// failed, or previewed record (index, cid, importStatus, error). Decode and fetch
+// errors that never became a record, and the dry-run note, go to stderr so the
+// JSONL stream stays one object per line, as the CID-file confirmation does.
 func printImportResult(cmd *cobra.Command, result *types.ImportResult) error {
 	switch opts.OutputFormat {
 	case outputFormatJSONL:
 		if err := types.WriteImportRecordsJSONL(cmd.OutOrStdout(), result.Records); err != nil {
 			return fmt.Errorf("failed to write import results: %w", err)
 		}
+
+		printImportNotices(cmd, result, presenter.Errorf)
 
 		return nil
 	case outputFormatHuman:
@@ -178,34 +182,41 @@ func printImportResult(cmd *cobra.Command, result *types.ImportResult) error {
 }
 
 func printSummary(cmd *cobra.Command, result *types.ImportResult) {
-	maxErrors := 10
-
 	presenter.Printf(cmd, "\n=== Import Summary ===\n")
 	presenter.Printf(cmd, "Total records:   %d\n", result.TotalRecords)
 	presenter.Printf(cmd, "Imported:        %d\n", result.ImportedCount)
 	presenter.Printf(cmd, "Skipped:         %d\n", result.SkippedCount)
 	presenter.Printf(cmd, "Failed:          %d\n", result.FailedCount)
 
+	printImportNotices(cmd, result, presenter.Printf)
+}
+
+// printImportNotices writes run-level errors and the dry-run note. These are not
+// per-record rows: a failed registry fetch can produce Errors and zero records.
+// printf is stdout for the human summary and stderr for JSONL.
+func printImportNotices(cmd *cobra.Command, result *types.ImportResult, printf func(*cobra.Command, string, ...any)) {
+	const maxErrors = 10
+
 	if len(result.Errors) > 0 {
-		presenter.Printf(cmd, "\n=== Errors ===\n")
+		printf(cmd, "\n=== Errors ===\n")
 
 		for i, err := range result.Errors {
 			if i < maxErrors {
-				presenter.Printf(cmd, "  - %v\n", err)
+				printf(cmd, "  - %v\n", err)
 			}
 		}
 
 		if len(result.Errors) > maxErrors {
-			presenter.Printf(cmd, "  ... and %d more errors\n", len(result.Errors)-maxErrors)
+			printf(cmd, "  ... and %d more errors\n", len(result.Errors)-maxErrors)
 		}
 	}
 
 	if opts.DryRun {
-		presenter.Printf(cmd, "\nNote: This was a dry run. No records were actually imported.\n")
+		printf(cmd, "\nNote: This was a dry run. No records were actually imported.\n")
 
 		if result.OutputDir != "" {
-			presenter.Printf(cmd, "Records saved to directory: %s\n", result.OutputDir)
-			presenter.Printf(cmd, "Each record is written as <cid>.record.json and can be re-imported via dirctl push.\n")
+			printf(cmd, "Records saved to directory: %s\n", result.OutputDir)
+			printf(cmd, "Each record is written as <cid>.record.json and can be re-imported via dirctl push.\n")
 		}
 	}
 }
