@@ -448,3 +448,68 @@ func TestGetCatalogEntries_AICatalogArtifact(t *testing.T) {
 	_, hasModuleField := fields["spec_version"]
 	assert.False(t, hasModuleField)
 }
+
+// Each AI Catalog entry carries the verdict of the scans that targeted it.
+// Failed runs are kept, unlike for the record's manifest, so a failed entry
+// reads as failed rather than as never scanned.
+func TestGetCatalogEntries_EntryScanManifests(t *testing.T) {
+	db := setupTestDB(t)
+
+	const cid = "cid-scanned-catalog"
+
+	// The catalog module is second in the record, so its entries are
+	// "/modules/1/...".
+	record := catalogRecord(cid, "scanned-catalog", "2024-07-01T00:00:00Z", []coretypes.Module{
+		&catalogModuleFixture{id: 1, name: "custom/unprojected", data: map[string]any{"k": "v"}},
+		&catalogModuleFixture{
+			id:   205,
+			name: catalogv1.AICatalogModuleName,
+			data: map[string]any{"spec_version": "1.0"},
+			artifact: &coretypes.ModuleArtifact{
+				JSON: map[string]any{
+					"specVersion": "1.0",
+					"entries": []any{
+						map[string]any{"type": catalogv1.ProtocolAgentSkillsMdMediaType, "data": "# one"},
+						map[string]any{"type": catalogv1.ProtocolAgentSkillsMdMediaType, "data": "# two"},
+						map[string]any{"type": catalogv1.ProtocolA2ACardJsonMediaType, "url": "https://example.com/card.json"},
+					},
+				},
+			},
+		},
+	})
+	require.NoError(t, db.AddRecord(record))
+
+	require.NoError(t, db.ReplaceScanResults(cid, "SKILL", []types.ScanResultObject{
+		&gormdb.ScanResult{Target: "/modules/1/artifact/json/entries/0", IsSafe: false, MaxSeverity: "HIGH", FindingCount: 2, Status: types.ScanStatusCompleted},
+		&gormdb.ScanResult{Target: "/modules/1/artifact/json/entries/1", MaxSeverity: "NONE", Status: types.ScanStatusFailed, FailureReason: "scanner-timeout"},
+	}))
+	// A module-level run is not an entry's and must not reach one.
+	require.NoError(t, db.ReplaceScanResults(cid, "MCP", []types.ScanResultObject{
+		&gormdb.ScanResult{Target: "/modules/1", IsSafe: false, MaxSeverity: "CRITICAL", FindingCount: 5, Status: types.ScanStatusCompleted},
+	}))
+
+	entries, _, err := db.GetCatalogEntries(types.WithCIDs(cid))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	values := entries[0].GetData().GetStructValue().GetFields()["entries"].GetListValue().GetValues()
+	require.Len(t, values, 3)
+
+	manifest := func(i int) map[string]any {
+		ext := values[i].GetStructValue().GetFields()["extensions"].GetStructValue()
+
+		return ext.GetFields()[catalogv1.ScanResultExtensionKey].GetStructValue().AsMap()
+	}
+
+	first := manifest(0)
+	assert.Equal(t, false, first["isSafe"])
+	assert.Equal(t, "HIGH", first["maxSeverity"])
+	assert.Equal(t, "completed", first["status"])
+
+	second := manifest(1)
+	assert.Equal(t, "failed", second["status"])
+	assert.Equal(t, false, second["isSafe"])
+
+	_, hasExtensions := values[2].GetStructValue().GetFields()["extensions"]
+	assert.False(t, hasExtensions, "an entry no scan targeted has no manifest")
+}

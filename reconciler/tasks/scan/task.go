@@ -7,8 +7,12 @@
 package scan
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,15 +45,20 @@ func NewTask(config Config, db types.DatabaseAPI, store types.StoreAPI, refStore
 			DisableEndpointScan:    config.DisableEndpointScan,
 			AllowPrivateEndpoints:  config.AllowPrivateEndpoints,
 			AllowInsecureTransport: config.AllowInsecureTransport,
-			MaxEndpointsPerRecord:  config.MaxEndpointsPerRecord,
 		}),
 		scanner.NewSkillRunner(scanner.SkillConfig{
-			CLIPath:        config.GetSkillCLIPath(),
-			ProcessTimeout: config.GetProcessTimeout(),
+			CLIPath:                config.GetSkillCLIPath(),
+			ProcessTimeout:         config.GetProcessTimeout(),
+			DisableURLFetch:        config.DisableEndpointScan,
+			AllowPrivateEndpoints:  config.AllowPrivateEndpoints,
+			AllowInsecureTransport: config.AllowInsecureTransport,
 		}),
 		scanner.NewA2ARunner(scanner.A2AConfig{
-			CLIPath:        config.GetA2ACLIPath(),
-			ProcessTimeout: config.GetProcessTimeout(),
+			CLIPath:                config.GetA2ACLIPath(),
+			ProcessTimeout:         config.GetProcessTimeout(),
+			DisableURLFetch:        config.DisableEndpointScan,
+			AllowPrivateEndpoints:  config.AllowPrivateEndpoints,
+			AllowInsecureTransport: config.AllowInsecureTransport,
 		}),
 	}
 
@@ -127,6 +136,9 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 
 	var anyErr error
 
+	// Resolved once: every runner's report names entries the same way.
+	entryNames := scanner.CatalogEntryNames(rec)
+
 	for _, r := range t.runners {
 		result, invocations, err := r.Run(ctx, rec)
 		if err != nil {
@@ -150,13 +162,13 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 				// Nothing of this runner's type to scan. Recording it would
 				// mark every MCP-only record as failed for the skill and a2a
 				// runners.
-				logger.Debug("Runner not applicable to record", "runner", r.Name(), "cid", recordCID, "reason", result.SkippedReason)
+				logger.Debug("Runner not applicable to record", "runner", r.Name(), "cid", recordCID, "reason", oneLine(result.SkippedReason))
 
 				continue
 			}
 
 			logger.Warn("Runner could not scan record", "runner", r.Name(), "cid", recordCID,
-				"reason", result.FailureReason, "detail", result.SkippedReason)
+				"reason", result.FailureReason, "detail", oneLine(result.SkippedReason))
 
 			t.recordOutcome(recordCID, r.Name(), result, invocations, nil)
 
@@ -167,7 +179,7 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 			logger.Warn("Scan coverage reduced", "runner", r.Name(), "cid", recordCID, "notice", notice)
 		}
 
-		report := buildScanReport(r.Name(), result)
+		report := buildScanReport(r.Name(), result, invocations, entryNames)
 
 		// Push as OCI referrer - failure is logged but does not block the gate.
 		if pushErr := t.pushReferrer(ctx, recordCID, report); pushErr != nil {
@@ -250,6 +262,7 @@ func invocationRow(result *scanner.ScanResult) *gormdb.ScanResult {
 
 	return &gormdb.ScanResult{
 		Target:        result.Target,
+		ScanType:      result.ScanType,
 		IsSafe:        result.Safe,
 		MaxSeverity:   result.HighestSeverity(),
 		FindingCount:  len(result.Findings),
@@ -376,7 +389,10 @@ func (t *Task) pruneScanReferrers(ctx context.Context, recordCID string, scanner
 }
 
 // buildScanReport converts a runner name + ScanResult into a scanv1.ScanReport proto.
-func buildScanReport(runnerName string, result *scanner.ScanResult) *scanv1.ScanReport {
+// invocations are the runs behind the merged result. entryNames maps a scan
+// target to the catalog entry it scanned. Entries are named by identifier and
+// version; a target with no name is left off the report.
+func buildScanReport(runnerName string, result *scanner.ScanResult, invocations []*scanner.ScanResult, entryNames map[string]scanner.CatalogEntryName) *scanv1.ScanReport {
 	var findings []*scanv1.Finding
 
 	for _, f := range result.Findings {
@@ -401,7 +417,135 @@ func buildScanReport(runnerName string, result *scanner.ScanResult) *scanv1.Scan
 		MaxSeverity:    maxSev,
 		Findings:       findings,
 		Analyzers:      result.Analyzers,
+		Entries:        entryScans(invocations, entryNames),
 	}
+}
+
+// entryRollup combines the invocations that share one catalog entry.
+type entryRollup struct {
+	completed    int
+	failed       int
+	safe         bool
+	maxSeverity  string
+	findingCount int
+}
+
+// entryName is the catalog identity several invocations can share.
+type entryName struct {
+	identifier string
+	version    string
+}
+
+// entryScans rolls invocations up by catalog entry. A target that is the
+// record, a module, or an entry with no identifier is omitted. The slice is
+// ordered by identifier, then version, so two scans of the same invocations
+// produce the same report.
+func entryScans(invocations []*scanner.ScanResult, names map[string]scanner.CatalogEntryName) []*scanv1.EntryScan {
+	byName := make(map[entryName]*entryRollup)
+
+	for _, invocation := range invocations {
+		if invocation == nil {
+			continue
+		}
+
+		name, ok := names[invocation.Target]
+		if !ok || name.Identifier == "" {
+			continue
+		}
+
+		key := entryName{identifier: name.Identifier, version: name.Version}
+
+		roll, ok := byName[key]
+		if !ok {
+			roll = &entryRollup{safe: true, maxSeverity: scanv1.ScanSeverityNone}
+			byName[key] = roll
+		}
+
+		// A skipped invocation did not run. Its findings are not a verdict.
+		if invocation.InvocationStatus() != types.ScanStatusCompleted {
+			roll.failed++
+
+			continue
+		}
+
+		roll.completed++
+		roll.findingCount += len(invocation.Findings)
+		roll.safe = roll.safe && invocation.Safe
+
+		if scanv1.ScanSeverityIndex(invocation.HighestSeverity()) > scanv1.ScanSeverityIndex(roll.maxSeverity) {
+			roll.maxSeverity = invocation.HighestSeverity()
+		}
+	}
+
+	if len(byName) == 0 {
+		return nil
+	}
+
+	keys := slices.Collect(maps.Keys(byName))
+	slices.SortFunc(keys, func(a, b entryName) int {
+		return cmp.Or(cmp.Compare(a.identifier, b.identifier), cmp.Compare(a.version, b.version))
+	})
+
+	entries := make([]*scanv1.EntryScan, 0, len(keys))
+	for _, key := range keys {
+		roll := byName[key]
+		safe := roll.completed > 0 && roll.safe
+
+		entries = append(entries, &scanv1.EntryScan{
+			Identifier:   key.identifier,
+			Version:      key.version,
+			IsSafe:       safe,
+			MaxSeverity:  severityFromName(roll.maxSeverity),
+			Status:       entryStatus(roll.completed, roll.failed),
+			FindingCount: fitInt32(roll.findingCount),
+		})
+	}
+
+	return entries
+}
+
+func entryStatus(completed, failed int) scanv1.ScanStatus {
+	switch {
+	case completed > 0 && failed == 0:
+		return scanv1.ScanStatus_SCAN_STATUS_COMPLETED
+	case completed == 0:
+		return scanv1.ScanStatus_SCAN_STATUS_FAILED
+	default:
+		return scanv1.ScanStatus_SCAN_STATUS_PARTIAL
+	}
+}
+
+func severityFromName(name string) scanv1.Severity {
+	switch strings.ToUpper(strings.TrimSpace(name)) {
+	case scanv1.ScanSeverityNone:
+		return scanv1.Severity_SEVERITY_NONE
+	case scanv1.ScanSeverityInfo:
+		return scanv1.Severity_SEVERITY_INFO
+	case scanv1.ScanSeverityLow:
+		return scanv1.Severity_SEVERITY_LOW
+	case scanv1.ScanSeverityMedium:
+		return scanv1.Severity_SEVERITY_MEDIUM
+	case scanv1.ScanSeverityHigh:
+		return scanv1.Severity_SEVERITY_HIGH
+	case scanv1.ScanSeverityCritical:
+		return scanv1.Severity_SEVERITY_CRITICAL
+	default:
+		return scanv1.Severity_SEVERITY_NONE
+	}
+}
+
+// fitInt32 narrows n to the proto int32 range. A finding count is never
+// negative; a count past MaxInt32 is stored as MaxInt32.
+func fitInt32(n int) int32 {
+	if n <= 0 {
+		return 0
+	}
+
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+
+	return int32(n)
 }
 
 // maxSeverityString returns the short severity name (e.g. "HIGH") from a set of findings.
@@ -447,4 +591,11 @@ func toProtoSeverity(s scanner.FindingSeverity) scanv1.Severity {
 	}
 
 	return scanv1.Severity_SEVERITY_INFO
+}
+
+// oneLine keeps scanner output on one line. SkippedReason can carry text from
+// the record (a repository URL) or from a server the record names (an error
+// body), so logging it raw would let that party forge extra log entries.
+func oneLine(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
 }

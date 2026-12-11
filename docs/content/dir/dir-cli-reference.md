@@ -1180,6 +1180,7 @@ Fetch and import records from registries or local sources.
 | `--url` | - | Registry base URL (required when `--type=mcp-registry`) | No | - |
 | `--file-path` | - | Path to local JSON file or skill directory | No | - |
 | `--output-cids` | - | Write imported CIDs to a file (one per line) | No | - |
+| `--output`, `-o` | - | Output format. `human` prints the import summary. `jsonl` prints one result object per line (`index`, `cid`, `importStatus`, and `error` when set) instead of the summary. Run-level errors that never became a record, and the dry-run note (including the output directory), are written to stderr. `importStatus` is `imported`, `skipped`, `failed`, or `preview` | No | `human` |
 | `--filter` | - | Registry-specific filters (key=value, repeatable) | No | - |
 | `--limit` | - | Maximum records to import (0 = no limit) | No | 0 |
 | `--dry-run` | - | Preview without importing; transformed records are written to `--output-dir` (one JSON file per record) so they can be reviewed and re-imported later via `dirctl push` or `dirctl import` | No | false |
@@ -1202,6 +1203,9 @@ Fetch and import records from registries or local sources.
     ```bash
     # Import from MCP registry
     dirctl import --type=mcp-registry --url=https://registry.modelcontextprotocol.io/v0.1
+
+    # Print one JSON object per record instead of the summary
+    dirctl import --type=mcp --file-path=./servers.json --output=jsonl
 
     # Import with debug output (shows detailed diagnostics for failures)
     dirctl import --type=mcp-registry \

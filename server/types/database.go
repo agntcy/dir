@@ -380,6 +380,12 @@ type ScanReportDatabaseAPI interface {
 type ScanResultObject interface {
 	// GetTarget is an RFC 6901 JSON pointer. The empty string is the record.
 	GetTarget() string
+
+	// GetScanType distinguishes invocations that share a target. MCP source
+	// scans use "behavioral"; MCP endpoint scans use the subcommand name
+	// (remote, prompts, resources, instructions). Empty for skill and A2A,
+	// whose targets already differ per invocation.
+	GetScanType() string
 	GetIsSafe() bool
 	GetMaxSeverity() string
 	GetFindingCount() int

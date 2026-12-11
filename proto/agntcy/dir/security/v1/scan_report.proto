@@ -16,6 +16,16 @@ enum ScannerType {
   SCANNER_TYPE_A2A = 3;
 }
 
+// ScanStatus is the outcome of one scanner against one catalog entry.
+// Several invocations can contribute, so a mix of completed and failed runs
+// is partial.
+enum ScanStatus {
+  SCAN_STATUS_UNSPECIFIED = 0;
+  SCAN_STATUS_COMPLETED = 1;
+  SCAN_STATUS_PARTIAL = 2;
+  SCAN_STATUS_FAILED = 3;
+}
+
 // Severity ranks the impact of a finding or the overall scan result.
 enum Severity {
   SEVERITY_UNSPECIFIED = 0;
@@ -25,6 +35,31 @@ enum Severity {
   SEVERITY_MEDIUM = 4;
   SEVERITY_HIGH = 5;
   SEVERITY_CRITICAL = 6;
+}
+
+// EntryScan rolls up every invocation of one scanner against one AI Catalog
+// entry. MCP runs several subcommands against an entry; those invocations are
+// combined here. The entry is named by its catalog identifier and version,
+// which stay meaningful outside the record that carried it.
+message EntryScan {
+  // Stable identifier of the AI Catalog entry. Within one catalog it is unique
+  // on its own when version is empty, and together with version when set.
+  string identifier = 1;
+
+  // Whether every invocation that ran found the entry safe. False when none ran.
+  bool is_safe = 2;
+
+  // Highest severity across the invocations that ran. NONE when none ran.
+  Severity max_severity = 3;
+
+  // Whether the invocations ran, failed, or split.
+  ScanStatus status = 4;
+
+  // How many findings the invocations that ran reported.
+  int32 finding_count = 5;
+
+  // Artifact version from the entry. Empty when the entry does not set one.
+  string version = 6;
 }
 
 // Finding is a single issue identified by a scanner.
@@ -81,4 +116,8 @@ message ScanReport {
   // Clients running custom scanners can use this to surface extra details
   // without extending the schema (e.g. "policy_version", "ruleset_url").
   map<string, string> annotations = 8;
+
+  // One rollup per AI Catalog entry this scanner ran against, named by the
+  // entry's identifier and version. An entry with no identifier is omitted.
+  repeated EntryScan entries = 9;
 }

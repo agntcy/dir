@@ -1,6 +1,6 @@
 module github.com/agntcy/dir/tests
 
-go 1.27.4
+go 1.27.5
 
 // Replace local modules (paths relative to tests/; repo root is ..)
 replace (
@@ -15,7 +15,7 @@ replace (
 require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261127081811-0c14deca96eb.2
 	github.com/Agent-Card/ai-catalog-go v0.9.0
-	github.com/agntcy/dir-importer v1.5.7-0.20261202172459-c604d0ed41d6
+	github.com/agntcy/dir-importer v1.5.7-0.20261210133855-2ce2262fe44e
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/cli v1.9.2
 	github.com/agntcy/dir/client v1.9.2
@@ -629,10 +629,10 @@ require (
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.4 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20261014143641-f0251eb4aa3e // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

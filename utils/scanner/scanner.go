@@ -212,7 +212,17 @@ type ScanResult struct {
 	// under that module extends the pointer. A merged result leaves it empty;
 	// the invocations returned alongside it carry the pointers.
 	Target string
+	// ScanType distinguishes invocations that share a target. MCP source scans
+	// use ScanTypeBehavioral. MCP endpoint scans use the subcommand name
+	// (remote, prompts, resources, instructions). Skill and A2A leave it empty;
+	// their targets already differ per invocation. It is stored as
+	// scan_results.scan_type, and together with the target it identifies one
+	// invocation of a scanner.
+	ScanType string
 }
+
+// ScanTypeBehavioral is the scan_results.scan_type of an MCP source scan.
+const ScanTypeBehavioral = "behavioral"
 
 // Invocation statuses. An invocation either ran or it did not. Partial belongs
 // to the merged result, where some invocations ran and some did not.
@@ -273,6 +283,36 @@ func oneInvocation(target string, result *ScanResult) (*ScanResult, []*ScanResul
 	result.Target = target
 
 	return result, []*ScanResult{result}, nil
+}
+
+// scanTargets runs scan once per target and merges the results. A target
+// whose scan errors becomes a failed invocation, so the other targets still
+// count. An error is returned only when every target errored.
+func scanTargets(ctx context.Context, targets []string, scan func(i int) (*ScanResult, error)) (*ScanResult, []*ScanResult, error) {
+	invocations := make([]*ScanResult, 0, len(targets))
+
+	var errs []error
+
+	for i, target := range targets {
+		result, err := scan(i)
+		if err != nil {
+			errs = append(errs, err)
+			result = &ScanResult{
+				Skipped:       true,
+				SkippedReason: err.Error(),
+				FailureReason: ClassifyError(ctx, err),
+			}
+		}
+
+		result.Target = target
+		invocations = append(invocations, result)
+	}
+
+	if len(errs) == len(targets) {
+		return nil, nil, errors.Join(errs...)
+	}
+
+	return merge(invocations), invocations, nil
 }
 
 // scanArgPlaceholder stands in for a per-invocation value in a stored scanner

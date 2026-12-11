@@ -24,6 +24,7 @@ type options struct {
 	TypeFlag      string
 	Sign          bool
 	OutputCIDFile string
+	OutputFormat  string
 	ConfigFile    string
 
 	// implicitConfigFile is the default config file used when --config is not
@@ -82,6 +83,7 @@ func addImportFlags(fs *pflag.FlagSet, o *options) {
 
 	fs.BoolVar(&o.Sign, "sign", false, "Sign records after pushing")
 	fs.StringVar(&o.OutputCIDFile, "output-cids", "", "File to write imported CIDs (one per line, for deferred signing)")
+	fs.StringVarP(&o.OutputFormat, "output", "o", outputFormatHuman, "Output format: human (summary) or jsonl (one result object per line; run-level errors and the dry-run note go to stderr)")
 
 	fs.BoolVar(&o.DryRun, "dry-run", false, "Preview without importing; transformed records are written to --output-dir (one JSON file per record) so they can be re-imported later via `dirctl import`")
 	fs.StringVar(&o.OutputDir, "output-dir", "", "Directory to write per-record JSON files when --dry-run is set (defaults to ./import-dry-run-<timestamp> in the current working directory)")

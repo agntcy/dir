@@ -254,6 +254,18 @@ func runCommand(cmd *cobra.Command, c *client.Client, input string) error {
 				}
 			}
 
+			entries := make([]map[string]any, len(r.GetEntries()))
+			for j, entry := range r.GetEntries() {
+				entries[j] = map[string]any{
+					"identifier":    entry.GetIdentifier(),
+					"version":       entry.GetVersion(),
+					"is_safe":       entry.GetIsSafe(),
+					"max_severity":  entry.GetMaxSeverity().String(),
+					"status":        entry.GetStatus().String(),
+					"finding_count": entry.GetFindingCount(),
+				}
+			}
+
 			scanData[i] = map[string]any{
 				"scanner_type":    r.GetScannerType().String(),
 				"scanner_version": r.GetScannerVersion(),
@@ -263,6 +275,7 @@ func runCommand(cmd *cobra.Command, c *client.Client, input string) error {
 				"findings":        findings,
 				"analyzers":       r.GetAnalyzers(),
 				"annotations":     r.GetAnnotations(),
+				"entries":         entries,
 			}
 		}
 

@@ -41,7 +41,8 @@ type MCPConfig struct {
 	// source-code scan. The zero value keeps the phase on. It is worth turning
 	// off where the reconciler must not make outbound connections at all: the
 	// phase dials third-party servers named in publisher-controlled record
-	// data, and costs one mcp-scanner invocation per (endpoint, subcommand).
+	// data, fetches the MCP server cards AI Catalog entries point to, and
+	// costs one mcp-scanner invocation per (endpoint, subcommand).
 	DisableEndpointScan bool
 
 	// AllowPrivateEndpoints permits endpoints on loopback, link-local,
@@ -55,13 +56,6 @@ type MCPConfig struct {
 	// private-range endpoint should not thereby also opt into cleartext scans
 	// of arbitrary public hosts.
 	AllowInsecureTransport bool
-
-	// MaxEndpointsPerRecord bounds how many endpoints a single record can make
-	// the reconciler dial. Zero or negative means
-	// DefaultMaxEndpointsPerRecord. Validating where a scan may connect does
-	// not bound how many connections one record can cause, and the list is
-	// publisher-controlled.
-	MaxEndpointsPerRecord int
 }
 
 // MCPRunner invokes mcp-scanner against an MCP server in two phases: it clones
@@ -75,7 +69,8 @@ type MCPConfig struct {
 // servers that may be down, moved, or behind auth, and one unreachable
 // endpoint must not fail an otherwise-clean source scan.
 type MCPRunner struct {
-	cfg MCPConfig
+	cfg   MCPConfig
+	fetch documentFetcher
 }
 
 // NewMCPRunner creates an MCPRunner. If cfg.CLIPath is empty, DefaultMCPCLIPath is used.
@@ -84,7 +79,7 @@ func NewMCPRunner(cfg MCPConfig) *MCPRunner {
 		cfg.CLIPath = DefaultMCPCLIPath
 	}
 
-	return &MCPRunner{cfg: cfg}
+	return &MCPRunner{cfg: cfg, fetch: newDocumentFetcher(cfg.AllowPrivateEndpoints, cfg.AllowInsecureTransport)}
 }
 
 // Name returns the runner name.
@@ -122,6 +117,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 	repoURL, subfolder := extractSourceInfo(record)
 	if repoURL == "" {
 		return &ScanResult{
+			ScanType:      ScanTypeBehavioral,
 			Skipped:       true,
 			SkippedReason: "no source-code locator found",
 			FailureReason: FailureSourceNotDeclared,
@@ -134,6 +130,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 	// LLM configured from failing every record that declares source code.
 	if !llmConfigured() {
 		return &ScanResult{
+			ScanType:      ScanTypeBehavioral,
 			Skipped:       true,
 			SkippedReason: "no LLM configured for the behavioral analyzer",
 			FailureReason: FailureLLMNotConfigured,
@@ -159,6 +156,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 		}
 
 		return &ScanResult{
+			ScanType:      ScanTypeBehavioral,
 			Skipped:       true,
 			SkippedReason: fmt.Sprintf("git clone failed: %s: %s", repoURL, err),
 			FailureReason: reason,
@@ -189,6 +187,7 @@ func (r *MCPRunner) runSourceScan(ctx context.Context, record *corev1.Record) (*
 
 	// The subcommand selects its own analyzer, so behavioral is the only one
 	// this phase runs.
+	result.ScanType = ScanTypeBehavioral
 	result.Analyzers = []string{"behavioral"}
 	result.setInvocation(scanInvocation{}.
 		arg(r.cfg.CLIPath).

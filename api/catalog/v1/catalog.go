@@ -113,10 +113,11 @@ type TrustStatus struct {
 }
 
 type convertOptions struct {
-	signatures   []coretypes.ObjectSignature
-	scanReports  []ScanReportSummary
-	usageMetrics UsageMetricsData
-	trustStatus  *TrustStatus
+	signatures       []coretypes.ObjectSignature
+	scanReports      []ScanReportSummary
+	entryScanResults []EntryScanResult
+	usageMetrics     UsageMetricsData
+	trustStatus      *TrustStatus
 }
 
 type ConvertOption func(*convertOptions)
@@ -213,6 +214,8 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 			return nil, errors.New("failed to project module to catalog entry")
 		}
 
+		injectEntryScanManifests(entry, modules[0], options.entryScanResults)
+
 		result := &CatalogEntry{
 			Identifier:    catalogURN(recordCid, ""),
 			DisplayName:   recordName,
@@ -240,6 +243,8 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		if entry == nil {
 			return nil, fmt.Errorf("failed to project module %q to catalog entry", module.GetName())
 		}
+
+		injectEntryScanManifests(entry, module, options.entryScanResults)
 
 		projection := catalogModules[module.GetName()]
 		suffixIndex := moduleSuffixes[projection.Suffix]
@@ -365,13 +370,21 @@ func getModuleMediaType(module coretypes.Module, proj catalogModuleProjection) s
 	return proj.MediaType
 }
 
+// recordModule is a module and its position in the record's module list, the
+// N of the "/modules/N" pointers that scan results target.
+type recordModule struct {
+	coretypes.Module
+
+	index int
+}
+
 // knownCatalogModules returns the record's modules that have a catalog
 // projection rule, sorted by name for deterministic output.
-func knownCatalogModules(rd coretypes.Record) []coretypes.Module {
+func knownCatalogModules(rd coretypes.Record) []recordModule {
 	modules := rd.GetModules()
-	out := make([]coretypes.Module, 0, len(modules))
+	out := make([]recordModule, 0, len(modules))
 
-	for _, module := range modules {
+	for index, module := range modules {
 		// Skip modules with no known projection rule
 		if _, known := catalogModules[module.GetName()]; !known {
 			continue
@@ -387,10 +400,10 @@ func knownCatalogModules(rd coretypes.Record) []coretypes.Module {
 			continue
 		}
 
-		out = append(out, module)
+		out = append(out, recordModule{Module: module, index: index})
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].GetName() < out[j].GetName() })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].GetName() < out[j].GetName() })
 
 	return out
 }

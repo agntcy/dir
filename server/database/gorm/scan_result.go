@@ -15,15 +15,21 @@ import (
 //
 // A scan replaces every row for its record and scanner, so the table holds
 // the latest invocations rather than a history. Several rows may share a
-// target: one value can be scanned more than once (each endpoint
-// subcommand). The merged verdict stays on scan_reports.
+// target when one value is scanned more than once (each MCP subcommand).
+// Those rows differ by scan_type. The unique key is
+// (record_cid, scanner_type, target, scan_type). The merged verdict stays
+// on scan_reports.
 type ScanResult struct {
 	ID          uint   `gorm:"column:id;primaryKey;autoIncrement"`
-	RecordCID   string `gorm:"column:record_cid;not null;index"`
-	ScannerType string `gorm:"column:scanner_type;not null"` // "MCP", "SKILL", or "A2A"
+	RecordCID   string `gorm:"column:record_cid;not null;uniqueIndex:idx_scan_results_invocation,priority:1"`
+	ScannerType string `gorm:"column:scanner_type;not null;uniqueIndex:idx_scan_results_invocation,priority:2"` // MCP, SKILL, or A2A
 	// Target is an RFC 6901 JSON pointer. The empty string is the record.
 	// A module is "/modules/N". A value nested under that module extends the pointer.
-	Target string `gorm:"column:target;not null;default:''"`
+	Target string `gorm:"column:target;not null;default:'';uniqueIndex:idx_scan_results_invocation,priority:3"`
+	// ScanType distinguishes invocations that share a target. MCP source scans
+	// use "behavioral"; MCP endpoint scans use the subcommand name. Empty for
+	// skill and A2A.
+	ScanType string `gorm:"column:scan_type;not null;default:'';uniqueIndex:idx_scan_results_invocation,priority:4"`
 
 	// IsSafe, MaxSeverity, and Status are this invocation's own verdict. Status
 	// is completed when it ran and failed when it did not. MaxSeverity is the
@@ -52,7 +58,10 @@ type ScanResult struct {
 
 var _ types.ScanResultObject = (*ScanResult)(nil)
 
+func (s *ScanResult) GetScannerType() string   { return s.ScannerType }
+func (s *ScanResult) GetUpdatedAt() time.Time  { return s.UpdatedAt }
 func (s *ScanResult) GetTarget() string        { return s.Target }
+func (s *ScanResult) GetScanType() string      { return s.ScanType }
 func (s *ScanResult) GetIsSafe() bool          { return s.IsSafe }
 func (s *ScanResult) GetMaxSeverity() string   { return s.MaxSeverity }
 func (s *ScanResult) GetFindingCount() int     { return s.FindingCount }
@@ -95,6 +104,7 @@ func (d *DB) ReplaceScanResults(recordCID, scannerType string, results []types.S
 				RecordCID:     recordCID,
 				ScannerType:   scannerType,
 				Target:        result.GetTarget(),
+				ScanType:      result.GetScanType(),
 				IsSafe:        result.GetIsSafe(),
 				MaxSeverity:   result.GetMaxSeverity(),
 				FindingCount:  result.GetFindingCount(),

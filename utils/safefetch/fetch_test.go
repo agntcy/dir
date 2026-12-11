@@ -102,6 +102,21 @@ func TestGet_BlocksNonPublicAddresses(t *testing.T) {
 	require.ErrorIs(t, err, ErrDisallowedAddress)
 }
 
+func TestGet_WithAllowPrivate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("internal"))
+	}))
+	defer srv.Close()
+
+	body, err := New(WithAllowHTTP(), WithAllowPrivate()).Get(t.Context(), srv.URL)
+	require.NoError(t, err)
+	require.Equal(t, "internal", string(body))
+
+	// The scheme rule is independent of the address rule.
+	_, err = New(WithAllowPrivate()).Get(t.Context(), srv.URL)
+	require.ErrorContains(t, err, `scheme "http" is not allowed`)
+}
+
 // newTestClient returns a Client that may reach the loopback test server.
 func newTestClient(t *testing.T, srv *httptest.Server, opts ...Option) *Client {
 	t.Helper()
