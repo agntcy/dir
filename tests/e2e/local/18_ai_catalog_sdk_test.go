@@ -277,8 +277,16 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 				g.Expect(entry.GetDigest()).To(gomega.MatchRegexp(`^sha256:[0-9a-f]{64}$`))
 				g.Expect(entry.GetTrustManifests()).To(gomega.HaveLen(1))
 				manifest := entry.GetTrustManifests()[0]
-				// The record is signed with a key, so its contributor is that key's did:key.
-				g.Expect(manifest.GetContributor()).To(gomega.HavePrefix("did:key:z"))
+				// The Directory asserts the manifest under its catalogs' host.identifier,
+				// and names the record's key signer, as a did:key, in its extensions.
+				wellKnownStatus, _, wellKnownBody := getCatalogHTTP(ctx, http.MethodGet, catalogEndpoint("/.well-known/ai-catalog.json"), nil)
+				g.Expect(wellKnownStatus).To(gomega.Equal(http.StatusOK))
+
+				var wellKnown catalogv1.AICatalog
+				g.Expect(protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(wellKnownBody, &wellKnown)).To(gomega.Succeed())
+				g.Expect(manifest.GetContributor()).To(gomega.Equal(wellKnown.GetHost().GetIdentifier()))
+				signer := manifest.GetExtensions()[catalogv1.SignerExtensionKey].GetStructValue().AsMap()
+				g.Expect(signer["identity"]).To(gomega.HavePrefix("did:key:z"))
 				g.Expect(manifest.GetSignature()).To(gomega.BeNil())
 				g.Expect(manifest.GetAttestations()).To(gomega.HaveLen(1))
 				attestation := manifest.GetAttestations()[0]

@@ -727,7 +727,7 @@ func TestRecordToCatalog_TrustManifestsFromSignatures(t *testing.T) {
 	t.Parallel()
 
 	payload := base64.StdEncoding.EncodeToString([]byte("payload"))
-	entry, err := RecordToCatalog(singleModuleRecord(t, "signed-agent"), WithSignatures([]coretypes.ObjectSignature{
+	signatures := []coretypes.ObjectSignature{
 		// Signatures with no payload, or not verified, are left out.
 		fakeSignature{status: "verified"},
 		fakeSignature{signature: payload, status: "failed", signerType: "oidc", subject: "mailto:eve@example.com"},
@@ -745,23 +745,37 @@ func TestRecordToCatalog_TrustManifestsFromSignatures(t *testing.T) {
 			signature: payload, status: "verified", signerType: "oidc", issuer: "https://accounts.google.com",
 			subject: "alice@example.com",
 		},
+		// The same subject vouched for by another issuer is another signer.
+		fakeSignature{
+			signature: payload, status: "verified", signerType: "oidc", issuer: "https://login.microsoftonline.com",
+			subject: "alice@example.com",
+		},
 		// A signer with no URI form is left out.
 		fakeSignature{signature: payload, status: "verified", signerType: "oidc", subject: "not a uri"},
-	}))
-	require.NoError(t, err)
-
-	manifests := entry.GetTrustManifests()
-	contributors := make([]string, 0, len(manifests))
-
-	for _, manifest := range manifests {
-		contributors = append(contributors, manifest.GetContributor())
 	}
 
-	assert.Equal(t, []string{
-		"did:key:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169",
-		"https://github.com/acme/agent/.github/workflows/release.yml@refs/heads/main",
-		"mailto:alice@example.com",
-	}, contributors)
+	entry, err := RecordToCatalog(singleModuleRecord(t, "signed-agent"),
+		WithSignatures(signatures), WithTrustContributor("https://ai-catalog.example"))
+	require.NoError(t, err)
+
+	// This Directory asserts every manifest; each names one signer.
+	manifests := entry.GetTrustManifests()
+	signers := make([]map[string]any, 0, len(manifests))
+
+	for _, manifest := range manifests {
+		assert.Equal(t, "https://ai-catalog.example", manifest.GetContributor())
+		signers = append(signers, manifest.GetExtensions()[SignerExtensionKey].GetStructValue().AsMap())
+	}
+
+	assert.Equal(t, []map[string]any{
+		{"identity": "did:key:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169"},
+		{
+			"identity": "https://github.com/acme/agent/.github/workflows/release.yml@refs/heads/main",
+			"issuer":   "https://token.actions.githubusercontent.com",
+		},
+		{"identity": "mailto:alice@example.com", "issuer": "https://accounts.google.com"},
+		{"identity": "mailto:alice@example.com", "issuer": "https://login.microsoftonline.com"},
+	}, signers)
 
 	require.Len(t, manifests[0].GetAttestations(), 2)
 	attestation := manifests[0].GetAttestations()[1]
@@ -770,6 +784,11 @@ func TestRecordToCatalog_TrustManifestsFromSignatures(t *testing.T) {
 	assert.Equal(t, "data:application/vnd.dev.sigstore.bundle.v0.3+json;base64,"+payload, attestation.GetUri())
 	assert.Equal(t, "sha256:239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5", attestation.GetDigest())
 	assert.Empty(t, manifests[0].GetProvenance())
+
+	// Without a contributor there is nobody to assert the manifests.
+	entry, err = RecordToCatalog(singleModuleRecord(t, "signed-agent"), WithSignatures(signatures))
+	require.NoError(t, err)
+	assert.Empty(t, entry.GetTrustManifests())
 }
 
 func TestRecordToCatalog_NoTrustManifestWithoutSignatures(t *testing.T) {

@@ -96,10 +96,12 @@ func TestCatalogTrustManifests_RawSignatureAndUnknownSigner(t *testing.T) {
 		fakeSignature{signature: "raw signature", status: "verified", signerType: "key", publicKey: testP384Key},
 		// A signer of an unknown type has no URI form.
 		fakeSignature{signature: "raw signature", status: "verified", signerType: "x509"},
-	})
+	}, "https://ai-catalog.example")
 
 	require.Len(t, manifests, 1)
-	assert.Equal(t, "did:key:z82LkrbSp5ugzrNsK5LkDUo7yuaz2cbKVdq6y5FV6JWRjyutpb2QJjbpwTCFZhaPtkkzhTB", manifests[0].GetContributor())
+	assert.Equal(t, map[string]any{
+		"identity": "did:key:z82LkrbSp5ugzrNsK5LkDUo7yuaz2cbKVdq6y5FV6JWRjyutpb2QJjbpwTCFZhaPtkkzhTB",
+	}, manifests[0].GetExtensions()[SignerExtensionKey].GetStructValue().AsMap())
 	require.Len(t, manifests[0].GetAttestations(), 1)
 
 	attestation := manifests[0].GetAttestations()[0]

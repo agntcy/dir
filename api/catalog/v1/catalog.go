@@ -50,6 +50,7 @@ const (
 	ScanResultExtensionKey    = "org.agntcy.dir.security.v1.ScanResult"
 	UsageMetricsExtensionKey  = "org.agntcy.dir.usage.v1.Metrics"
 	CatalogPagingExtensionKey = "org.agntcy.dir.catalog.v1.Paging"
+	SignerExtensionKey        = "org.agntcy.dir.security.v1.Signer"
 
 	verificationStatusVerified = "verified"
 )
@@ -118,6 +119,7 @@ type TrustStatus struct {
 
 type convertOptions struct {
 	signatures       []coretypes.ObjectSignature
+	trustContributor string
 	scanReports      []ScanReportSummary
 	entryScanResults []EntryScanResult
 	usageMetrics     UsageMetricsData
@@ -129,6 +131,16 @@ type ConvertOption func(*convertOptions)
 func WithSignatures(signatures []coretypes.ObjectSignature) ConvertOption {
 	return func(opts *convertOptions) {
 		opts.signatures = signatures
+	}
+}
+
+// WithTrustContributor names the party that asserts the entry's Trust
+// Manifests: this Directory, as its catalogs' host.identifier names it.
+// Without it the entry carries no Trust Manifests, because each needs a
+// contributor.
+func WithTrustContributor(contributor string) ConvertOption {
+	return func(opts *convertOptions) {
+		opts.trustContributor = contributor
 	}
 }
 
@@ -203,7 +215,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 	recordName := record.GetName()
 
 	// Trust manifests from the record's verified signatures
-	trustManifests := catalogTrustManifests(options.signatures)
+	trustManifests := catalogTrustManifests(options.signatures, options.trustContributor)
 
 	// Extract valid modules
 	modules := knownCatalogModules(record)

@@ -23,6 +23,7 @@ import (
 	"github.com/mr-tron/base58"
 	ocidigest "github.com/opencontainers/go-digest"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // signatureVerified is the status of a signature this Directory verified.
@@ -43,20 +44,35 @@ var (
 	multicodecEd25519 = []byte{0xed, 0x01}
 )
 
-// catalogTrustManifests returns one Trust Manifest per signer of the record,
-// holding that signer's verified signatures as attestations. A signature this
-// Directory did not verify, or whose signer has no URI form, is left out.
-func catalogTrustManifests(signatures []coretypes.ObjectSignature) []*TrustManifest {
-	byContributor := map[string]*TrustManifest{}
+// catalogTrustManifests returns this Directory's Trust Manifests for a
+// record: one per signer whose signatures it verified, holding those
+// signatures as attestations. The contributor is this Directory, because it
+// asserts the verification; the signer, and for a keyless signature its OIDC
+// issuer, are named in the manifest's extensions[SignerExtensionKey]. A
+// signature this Directory did not verify, or whose signer has no URI form, is
+// left out, and without a contributor there are no manifests.
+func catalogTrustManifests(signatures []coretypes.ObjectSignature, contributor string) []*TrustManifest {
+	if contributor == "" {
+		return nil
+	}
+
+	type signer struct{ identity, issuer string }
+
+	bySigner := map[signer]*TrustManifest{}
 
 	for _, sig := range signatures {
 		if sig.GetStatus() != signatureVerified || sig.GetSignature() == "" {
 			continue
 		}
 
-		contributor, ok := signerURI(sig)
+		identity, ok := signerURI(sig)
 		if !ok {
 			continue
+		}
+
+		key := signer{identity: identity}
+		if sig.GetSignerType() == "oidc" {
+			key.issuer = sig.GetSignerIssuer()
 		}
 
 		signatureBytes, err := base64.StdEncoding.DecodeString(sig.GetSignature())
@@ -69,10 +85,13 @@ func catalogTrustManifests(signatures []coretypes.ObjectSignature) []*TrustManif
 			mediaType = "application/octet-stream"
 		}
 
-		manifest := byContributor[contributor]
+		manifest := bySigner[key]
 		if manifest == nil {
-			manifest = &TrustManifest{Contributor: contributor}
-			byContributor[contributor] = manifest
+			manifest = &TrustManifest{
+				Contributor: contributor,
+				Extensions:  map[string]*structpb.Value{SignerExtensionKey: signerExtension(key.identity, key.issuer)},
+			}
+			bySigner[key] = manifest
 		}
 
 		attestation := &Attestation{
@@ -88,14 +107,36 @@ func catalogTrustManifests(signatures []coretypes.ObjectSignature) []*TrustManif
 		manifest.Attestations = append(manifest.Attestations, attestation)
 	}
 
-	manifests := make([]*TrustManifest, 0, len(byContributor))
-	for _, manifest := range byContributor {
-		manifests = append(manifests, manifest)
+	signers := make([]signer, 0, len(bySigner))
+	for key := range bySigner {
+		signers = append(signers, key)
 	}
 
-	sort.Slice(manifests, func(i, j int) bool { return manifests[i].GetContributor() < manifests[j].GetContributor() })
+	sort.Slice(signers, func(i, j int) bool {
+		if signers[i].identity != signers[j].identity {
+			return signers[i].identity < signers[j].identity
+		}
+
+		return signers[i].issuer < signers[j].issuer
+	})
+
+	manifests := make([]*TrustManifest, 0, len(signers))
+	for _, key := range signers {
+		manifests = append(manifests, bySigner[key])
+	}
 
 	return manifests
+}
+
+// signerExtension names the signer of a manifest's signatures, and the OIDC
+// issuer that vouched for a keyless signer.
+func signerExtension(identity, issuer string) *structpb.Value {
+	fields := map[string]*structpb.Value{"identity": structpb.NewStringValue(identity)}
+	if issuer != "" {
+		fields["issuer"] = structpb.NewStringValue(issuer)
+	}
+
+	return structpb.NewStructValue(&structpb.Struct{Fields: fields})
 }
 
 // signerURI is the absolute URI of a signer: a did:key for a key, and for a

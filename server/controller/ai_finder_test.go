@@ -198,6 +198,36 @@ func TestListAgents_DefaultsAndResults(t *testing.T) {
 	assert.Equal(t, types.RecordOrderClause{Column: "created_at", Desc: true}, db.gotFilters.OrderBy[0])
 }
 
+// The Directory asserts the entries' Trust Manifests under the identifier its
+// catalogs name as host.identifier.
+func TestCatalogQueries_NameTheHostAsTrustContributor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg  config.HTTPGatewayConfig
+		want string
+	}{
+		"public_url":    {cfg: config.HTTPGatewayConfig{PublicURL: "https://ai-catalog.example"}, want: "https://ai-catalog.example"},
+		"no public_url": {want: catalogv1.GetCatalogUrnFor("host", "hostId")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := &fakeCatalogDB{entries: []*catalogv1.CatalogEntry{entry("a")}}
+			ctrl := NewAIFinderController("hostId", db, servesEverything(), tc.cfg, nil)
+
+			_, err := ctrl.ListAgents(context.Background(), &catalogv1.ListAgentsRequest{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, db.gotFilters.TrustContributor)
+
+			db.gotFilters = types.CatalogFilters{}
+			_, _ = ctrl.GetAgent(context.Background(), &catalogv1.GetAgentRequest{Cid: "a"})
+
+			assert.Equal(t, tc.want, db.gotFilters.TrustContributor)
+
+			wellKnown, err := ctrl.GetWellKnownCatalog(context.Background(), &catalogv1.GetWellKnownCatalogRequest{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, wellKnown.GetCatalog().GetHost().GetIdentifier())
+		})
+	}
+}
+
 func TestListAgents_NextPageToken(t *testing.T) {
 	db := &fakeCatalogDB{entries: []*catalogv1.CatalogEntry{entry("a"), entry("b"), entry("c"), entry("d"), entry("e"), entry("f")}}
 	ctrl := NewAIFinderController("hostId", db, servesEverything(), config.HTTPGatewayConfig{}, nil)

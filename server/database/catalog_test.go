@@ -351,6 +351,34 @@ func TestGetCatalogEntries_TrustStatusMetadata(t *testing.T) {
 	assert.Equal(t, true, status["verified"])
 }
 
+// A verified signature becomes a Trust Manifest that the Directory named by
+// WithTrustContributor asserts, naming the signer and its OIDC issuer.
+func TestGetCatalogEntries_TrustManifests(t *testing.T) {
+	db := setupTestDB(t)
+	require.NoError(t, db.AddRecord(a2aRecord))
+
+	require.NoError(t, db.UpsertSignatureVerification(&gormdb.SignatureVerification{
+		RecordCID:     "cid-a2a",
+		SignerKey:     "signer-1",
+		Status:        "verified",
+		ContentType:   "application/vnd.dev.sigstore.bundle.v0.3+json",
+		Signature:     "sig-bytes",
+		SignerType:    "oidc",
+		SignerIssuer:  "https://accounts.google.com",
+		SignerSubject: "alice@example.com",
+	}))
+
+	entries, _, err := db.GetCatalogEntries(types.WithCIDs("cid-a2a"), types.WithTrustContributor("https://ai-catalog.example"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Len(t, entries[0].GetTrustManifests(), 1)
+
+	manifest := entries[0].GetTrustManifests()[0]
+	assert.Equal(t, "https://ai-catalog.example", manifest.GetContributor())
+	assert.Equal(t, map[string]any{"identity": "mailto:alice@example.com", "issuer": "https://accounts.google.com"},
+		manifest.GetExtensions()[catalogv1.SignerExtensionKey].GetStructValue().AsMap())
+}
+
 // The manifest drives a scan badge, so only a row carrying a verdict may reach
 // it. A failed row leaves the key absent, so the badge stays hidden as it did
 // before failures were persisted; an unsafe verdict must still be shown.
