@@ -339,8 +339,8 @@ func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bo
 				document = card
 			}
 		case MCPModuleName:
-			if server, ok := document["mcp_data"].(map[string]any); ok {
-				document = mcpServerCard(server)
+			if card, ok := mcpServerCard(document); ok {
+				document = card
 			}
 		}
 
@@ -389,11 +389,24 @@ var serverCardMembers = []string{
 	"name", "title", "description", "version", "websiteUrl", "icons", "repository", "remotes", "_meta",
 }
 
-// mcpServerCard returns the MCP Server Card for a server.json: its shared
-// members, with the card's $schema. Packages are left out, because a card
-// describes how to reach the server remotely, so a server without remotes gets
-// a card that names it but has nothing to connect to.
-func mcpServerCard(server map[string]any) map[string]any {
+// mcpServerCard returns the MCP Server Card for the server.json an
+// integration/mcp module holds: under mcp_data.server, as OASF defines it, or
+// directly under mcp_data, as the records in the public catalog do. The card is
+// the members it shares with server.json, with the card's $schema. Packages are
+// left out, because a card describes how to reach the server remotely, so a
+// server without remotes gets a card that names it but has nothing to connect
+// to. It reports false when there is no server.json with a name, so the module
+// data is projected instead of an empty card.
+func mcpServerCard(module map[string]any) (map[string]any, bool) {
+	server, _ := module["mcp_data"].(map[string]any)
+	if nested, ok := server["server"].(map[string]any); ok {
+		server = nested
+	}
+
+	if name, _ := server["name"].(string); name == "" {
+		return nil, false
+	}
+
 	card := map[string]any{"$schema": MCPServerCardSchema}
 
 	for _, member := range serverCardMembers {
@@ -402,7 +415,7 @@ func mcpServerCard(server map[string]any) map[string]any {
 		}
 	}
 
-	return card
+	return card, true
 }
 
 func getModuleMediaType(module coretypes.Module, proj catalogModuleProjection) string {

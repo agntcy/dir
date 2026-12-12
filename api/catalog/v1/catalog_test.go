@@ -267,6 +267,53 @@ func TestRecordToCatalog_MCPModuleProjectsAServerCard(t *testing.T) {
 	}, entry.GetData().GetStructValue().AsMap())
 }
 
+// OASF defines mcp_data as {server: <server.json>}, while the records in the
+// public catalog hold the server.json directly; both give the same card. A
+// module without a named server.json keeps its module data instead of an empty
+// card.
+func TestRecordToCatalog_MCPModuleShapes(t *testing.T) {
+	t.Parallel()
+
+	remotes := []any{map[string]any{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}}
+	server := map[string]any{"name": "io.example/server", "version": "1.2.0", "remotes": remotes}
+
+	for name, tc := range map[string]struct {
+		data map[string]any
+		want map[string]any
+	}{
+		"server.json under mcp_data.server": {
+			data: map[string]any{"name": "io.example/server", "mcp_data": map[string]any{"server": server}},
+			want: map[string]any{"$schema": MCPServerCardSchema, "name": "io.example/server", "version": "1.2.0", "remotes": remotes},
+		},
+		"no server.json": {
+			data: map[string]any{"name": "io.example/server", "connections": remotes},
+			want: map[string]any{"name": "io.example/server", "connections": remotes},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			data, err := structpb.NewStruct(tc.data)
+			require.NoError(t, err)
+
+			record := corev1.New(&oasftypesv1.Record{
+				SchemaVersion: "1.0.0",
+				Name:          "io.example/server",
+				Version:       "1.2.0",
+				Modules:       []*oasftypesv1.Module{{Name: MCPModuleName, Data: data}},
+			})
+			adapter, err := record.Decode()
+			require.NoError(t, err)
+
+			entry, err := RecordToCatalog(adapter)
+			require.NoError(t, err)
+
+			assert.Equal(t, "application/mcp-server-card+json", entry.GetType())
+			assert.Equal(t, tc.want, entry.GetData().GetStructValue().AsMap())
+		})
+	}
+}
+
 func TestRecordToCatalog_AICatalogModule(t *testing.T) {
 	t.Parallel()
 
