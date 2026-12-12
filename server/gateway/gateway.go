@@ -23,6 +23,7 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/proto"
 )
 
 //go:embed all:static
@@ -111,6 +112,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 
 	mux := runtime.NewServeMux(
 		runtime.WithMarshalerOption(runtime.MIMEWildcard, httpBodyMarshaler),
+		runtime.WithForwardResponseOption(setCatalogContentType),
 	)
 
 	if err := opts.RegisterHandlers(ctx, mux, conn); err != nil {
@@ -184,6 +186,19 @@ func (s *Server) Stop(ctx context.Context) error {
 	}
 
 	return firstErr
+}
+
+// setCatalogContentType serves AI Catalog documents, the response body of the
+// well-known and /v1/catalog endpoints, with the AI Catalog media type instead
+// of application/json.
+func setCatalogContentType(_ context.Context, w http.ResponseWriter, resp proto.Message) error {
+	if body, ok := resp.(interface{ XXX_ResponseBody() any }); ok {
+		if _, ok := body.XXX_ResponseBody().(*catalogv1.AICatalog); ok {
+			w.Header().Set("Content-Type", catalogv1.CatalogMediaType)
+		}
+	}
+
+	return nil
 }
 
 // RegisterAIFinder is a RegisterHandlers implementation that exposes the
