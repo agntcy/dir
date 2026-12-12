@@ -274,22 +274,19 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 				responseBody = body
 
 				g.Expect(entry).NotTo(gomega.BeNil())
-				manifest := entry.GetTrustManifest()
-				g.Expect(manifest).NotTo(gomega.BeNil())
-				g.Expect(manifest.GetIdentity()).NotTo(gomega.BeEmpty())
-				g.Expect(manifest.GetSignature()).To(gomega.BeEmpty())
+				g.Expect(entry.GetDigest()).To(gomega.MatchRegexp(`^sha256:[0-9a-f]{64}$`))
+				g.Expect(entry.GetTrustManifests()).To(gomega.HaveLen(1))
+				manifest := entry.GetTrustManifests()[0]
+				// The record is signed with a key, so its contributor is that key's did:key.
+				g.Expect(manifest.GetContributor()).To(gomega.HavePrefix("did:key:z"))
+				g.Expect(manifest.GetSignature()).To(gomega.BeNil())
 				g.Expect(manifest.GetAttestations()).To(gomega.HaveLen(1))
 				attestation := manifest.GetAttestations()[0]
-				g.Expect(attestation.GetType()).To(gomega.Equal("publisher-identity"))
+				g.Expect(attestation.GetType()).To(gomega.Equal("record-signature"))
 				g.Expect(attestation.GetUri()).To(gomega.HavePrefix("data:"))
 				g.Expect(attestation.GetDigest()).To(gomega.MatchRegexp(`^sha256:[0-9a-f]{64}$`))
 				g.Expect(attestation.GetSize()).To(gomega.BeNumerically(">", 0))
 				g.Expect(attestation.GetDescription()).NotTo(gomega.BeEmpty())
-				g.Expect(manifest.GetProvenance()).To(gomega.HaveLen(1))
-				provenance := manifest.GetProvenance()[0]
-				g.Expect(provenance.GetRelation()).To(gomega.Equal("derivedFrom"))
-				g.Expect(provenance.GetSourceId()).NotTo(gomega.BeEmpty())
-				g.Expect(provenance.GetSignatureRef()).To(gomega.Equal(attestation.GetDigest()))
 			}).WithContext(ctx).WithTimeout(45 * time.Second).WithPolling(2 * time.Second).Should(gomega.Succeed())
 
 			wireEntry := findCatalogEntry(response.GetResults(), recordCID)
@@ -303,7 +300,7 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 			result := validate.Validate(doc)
 			gomega.Expect(result.IsValid).To(gomega.BeTrue(), "SDK validation errors: %+v", result.Errors)
 			gomega.Expect(entry.TrustManifests).NotTo(gomega.BeEmpty())
-			gomega.Expect(entry.TrustManifests[0].Contributor).To(gomega.Equal(wireEntry.GetTrustManifest().GetIdentity()))
+			gomega.Expect(entry.TrustManifests[0].Contributor).To(gomega.Equal(wireEntry.GetTrustManifests()[0].GetContributor()))
 		})
 
 		ginkgo.It("parses natural-language search results with the SDK", func(ctx ginkgo.SpecContext) {
@@ -468,8 +465,6 @@ func normalizeCatalogWireJSON(raw []byte) ([]byte, error) {
 // rewrites protojson 64-bit integers (JSON strings) so encoding/json can
 // unmarshal them into the SDK's numeric fields.
 func normalizeCatalogObjectJSON(value map[string]any) error {
-	rewriteWireTrustManifest(value)
-
 	if err := normalizeTrustManifestList(value["trustManifests"]); err != nil {
 		return err
 	}
@@ -497,37 +492,6 @@ func normalizeCatalogObjectJSON(value map[string]any) error {
 	}
 
 	return nil
-}
-
-// rewriteWireTrustManifest moves a Directory wire trustManifest onto the
-// trustManifests field the AI Catalog SDK reads, and copies identity to contributor.
-func rewriteWireTrustManifest(value map[string]any) {
-	if _, ok := value["trustManifests"]; ok {
-		return
-	}
-
-	manifest, ok := value["trustManifest"].(map[string]any)
-	if !ok {
-		return
-	}
-
-	copyIdentityToContributor(manifest)
-
-	value["trustManifests"] = []any{manifest}
-	delete(value, "trustManifest")
-}
-
-func copyIdentityToContributor(manifest map[string]any) {
-	if _, ok := manifest["contributor"]; ok {
-		return
-	}
-
-	identity, ok := manifest["identity"].(string)
-	if !ok || identity == "" {
-		return
-	}
-
-	manifest["contributor"] = identity
 }
 
 func normalizeTrustManifestList(manifests any) error {

@@ -4,7 +4,6 @@
 package v1
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 
 	coretypes "github.com/agntcy/dir/api/core/types"
 	securityv1 "github.com/agntcy/dir/api/security/v1"
-	ocidigest "github.com/opencontainers/go-digest"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -204,8 +202,8 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 	recordCid := record.GetCid()
 	recordName := record.GetName()
 
-	// Get trust manifest for the given record
-	trustManifest := catalogSignatures(recordCid, options.signatures)
+	// Trust manifests from the record's verified signatures
+	trustManifests := catalogTrustManifests(options.signatures)
 
 	// Extract valid modules
 	modules := knownCatalogModules(record)
@@ -223,19 +221,23 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		injectEntryScanManifests(entry, modules[0], options.entryScanResults)
 
 		result := &CatalogEntry{
-			Identifier:    catalogURN(recordCid, ""),
-			DisplayName:   recordName,
-			Version:       new(record.GetVersion()),
-			Description:   new(record.GetDescription()),
-			UpdatedAt:     new(record.GetCreatedAt()),
-			Type:          entry.GetType(),
-			Artifact:      entry.GetArtifact(),
-			Tags:          append(catalogTags(record), entry.GetTags()...),
-			TrustManifest: trustManifest,
+			Identifier:     catalogURN(recordCid, ""),
+			DisplayName:    recordName,
+			Version:        new(record.GetVersion()),
+			Description:    new(record.GetDescription()),
+			UpdatedAt:      new(record.GetCreatedAt()),
+			Type:           entry.GetType(),
+			Artifact:       entry.GetArtifact(),
+			Tags:           append(catalogTags(record), entry.GetTags()...),
+			TrustManifests: trustManifests,
 		}
 		injectScanManifest(result, options.scanReports)
 		injectUsageMetrics(result, options.usageMetrics)
 		injectTrustStatus(result, options.trustStatus)
+
+		if err := setDataDigest(result); err != nil {
+			return nil, err
+		}
 
 		return result, nil
 	}
@@ -256,13 +258,19 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		suffixIndex := moduleSuffixes[projection.Suffix]
 		moduleSuffixes[projection.Suffix] = suffixIndex + 1
 		suffix := fmt.Sprintf("%s-%d", projection.Suffix, suffixIndex)
-		entries = append(entries, &CatalogEntry{
+		nested := &CatalogEntry{
 			Identifier:  catalogURN(recordCid, suffix),
 			DisplayName: fmt.Sprintf("%s - %s", recordName, projection.Label),
 			Type:        entry.GetType(),
 			Artifact:    entry.GetArtifact(),
 			Tags:        entry.GetTags(),
-		})
+		}
+
+		if err := setDataDigest(nested); err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, nested)
 	}
 
 	// Sort entries by identifier for deterministic output
@@ -290,11 +298,15 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		Artifact: &CatalogEntry_Data{
 			Data: structpb.NewStructValue(container),
 		},
-		TrustManifest: trustManifest,
+		TrustManifests: trustManifests,
 	}
 	injectScanManifest(containerEntry, options.scanReports)
 	injectUsageMetrics(containerEntry, options.usageMetrics)
 	injectTrustStatus(containerEntry, options.trustStatus)
+
+	if err := setDataDigest(containerEntry); err != nil {
+		return nil, err
+	}
 
 	return containerEntry, nil
 }
@@ -556,57 +568,6 @@ func GetCatalogUrnFor(values ...string) string {
 	return fmt.Sprintf("urn:air:%s:%s", CatalogHostURN, strings.Join(values, ":"))
 }
 
-func catalogSignatures(cid string, signatures []coretypes.ObjectSignature) *TrustManifest {
-	var (
-		provenanceLinks []*ProvenanceLink
-		attestations    []*Attestation
-	)
-
-	for _, sig := range signatures {
-		if len(sig.GetSignature()) == 0 {
-			continue
-		}
-
-		signatureBytes, err := base64.StdEncoding.DecodeString(sig.GetSignature())
-		if err != nil {
-			signatureBytes = []byte(sig.GetSignature())
-		}
-
-		sigDigest := ocidigest.FromBytes(signatureBytes).String()
-		signer := fmt.Sprintf("urn:air:%s:signer:%s", CatalogHostURN, getSignatureIdentifier(sig))
-
-		mediaType := sig.GetContentType()
-		if mediaType == "" {
-			mediaType = "application/octet-stream"
-		}
-
-		provenanceLinks = append(provenanceLinks, &ProvenanceLink{
-			Relation:     "derivedFrom",
-			SourceId:     signer,
-			SignatureRef: &sigDigest,
-		})
-
-		attestations = append(attestations, &Attestation{
-			Type:        "publisher-identity",
-			Uri:         fmt.Sprintf("data:%s;base64,%s", mediaType, base64.StdEncoding.EncodeToString(signatureBytes)),
-			Digest:      &sigDigest,
-			Size:        new(uint64(len(signatureBytes))),
-			Description: new(fmt.Sprintf("Verified signature by %s", signer)),
-		})
-	}
-
-	if len(attestations) == 0 {
-		return nil
-	}
-
-	return &TrustManifest{
-		Identity:     catalogURN(cid, ""),
-		IdentityType: new("did"),
-		Attestations: attestations,
-		Provenance:   provenanceLinks,
-	}
-}
-
 func buildScanManifestValue(reports []ScanReportSummary) (*structpb.Value, error) {
 	allSafe := true
 	maxSev := securityv1.ScanSeverityNone
@@ -718,26 +679,4 @@ func getAnnotationTags(annotations map[string]string) []string {
 	sort.Strings(annotationTags)
 
 	return annotationTags
-}
-
-func getSignatureIdentifier(sig coretypes.ObjectSignature) string {
-	switch sig.GetSignerType() {
-	case "key":
-		return fmt.Sprintf("key:%s:%s", sig.GetSignerAlgorithm(), sig.GetSignerPublicKey())
-	case "oidc":
-		signer := trimPrefixes(sig.GetSignerIssuer(), "https://", "http://")
-		subject := trimPrefixes(sig.GetSignerSubject(), "https://", "http://")
-
-		return fmt.Sprintf("oidc:%s:%s:%s", sig.GetSignerCertificateIssuer(), signer, subject)
-	default:
-		return ""
-	}
-}
-
-func trimPrefixes(s string, prefixes ...string) string {
-	for _, prefix := range prefixes {
-		s = strings.TrimPrefix(s, prefix)
-	}
-
-	return s
 }

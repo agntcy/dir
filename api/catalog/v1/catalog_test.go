@@ -4,8 +4,14 @@
 package v1
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"testing"
 	"time"
 
@@ -75,6 +81,7 @@ func TestRecordToCatalog(t *testing.T) {
 					"key1": "value1",
 					"key2": 42
 				},
+				"digest": "sha256:6b0c789d8d0fea9dd8097a0c82e2058806c9ba16a8cb00ab2e9caac1183c26ac",
 				"tags": [
 					"oasf:1.0.0:domains:/example/domain",
 					"oasf:1.0.0:skills:/example/skill",
@@ -137,6 +144,7 @@ func TestRecordToCatalog(t *testing.T) {
 				"description": "A test record with multiple modules.",
 				"updatedAt": "2024-02-01T00:00:00Z",
 				"type": "application/ai-catalog+json",
+				"digest": "sha256:0ee2351d37347c969ed2c6c99c61e07cc9d9c059cf7e609267cd4b3508974d62",
 				"data": {
 					"specVersion": "1.0",
 					"entries": [
@@ -146,7 +154,8 @@ func TestRecordToCatalog(t *testing.T) {
 							"type": "application/a2a-agent-card+json",
 							"data": {
 								"key2": "value2"
-							}
+							},
+							"digest": "sha256:eaca204d3418bebc72ecd59550c6cc7423f901a91cdd88a6e2a1197b293491a8"
 						},
 						{
 							"identifier": "urn:air:org.agntcy:cid:baeareifgarfb5mezccohu3h7ubfsdkn37edsmqvfv2q37k4qs6nzwqk4ve:mcp-0",
@@ -155,6 +164,7 @@ func TestRecordToCatalog(t *testing.T) {
 							"data": {
 								"key1": "value1"
 							},
+							"digest": "sha256:9874854240b45b4bdbf43fca6110bafce8525aedbeca5babaee0cb137d9a7868",
 							"tags": [
 								"example/module/annotation=mcp"
 							]
@@ -665,6 +675,8 @@ type fakeSignature struct {
 	issuer      string
 	subject     string
 	certIssuer  string
+	status      string
+	publicKey   string
 }
 
 func (f fakeSignature) GetSignature() string               { return f.signature }
@@ -675,45 +687,89 @@ func (f fakeSignature) GetSignerSubject() string           { return f.subject }
 func (f fakeSignature) GetSignerCertificateIssuer() string { return f.certIssuer }
 func (f fakeSignature) GetRecordCID() string               { return "" }
 func (f fakeSignature) GetSignerKey() string               { return "" }
-func (f fakeSignature) GetStatus() string                  { return "" }
+func (f fakeSignature) GetStatus() string                  { return f.status }
 func (f fakeSignature) GetErrorMessage() string            { return "" }
-func (f fakeSignature) GetSignerPublicKey() string         { return "" }
+func (f fakeSignature) GetSignerPublicKey() string         { return f.publicKey }
 func (f fakeSignature) GetSignerAlgorithm() string         { return "" }
 func (f fakeSignature) GetCreatedAt() time.Time            { return time.Time{} }
 func (f fakeSignature) GetUpdatedAt() time.Time            { return time.Time{} }
 
-func TestRecordToCatalog_TrustManifestFromSignatures(t *testing.T) {
+// testP256Key is the P-256 public key of the did:key test vector
+// did:key:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169.
+func testP256Key(t *testing.T) string {
+	t.Helper()
+
+	x, err := base64.RawURLEncoding.DecodeString("fyNYMN0976ci7xqiSdag3buk-ZCwgXU4kz9XNkBlNUI")
+	require.NoError(t, err)
+	y, err := base64.RawURLEncoding.DecodeString("hW2ojTNfH7Jbi8--CJUo3OCbH3y5n91g-IMA9MLMbTU")
+	require.NoError(t, err)
+
+	key, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+	require.NoError(t, err)
+	der, err := x509.MarshalPKIXPublicKey(key)
+	require.NoError(t, err)
+
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+}
+
+func TestDidKey_P256TestVector(t *testing.T) {
 	t.Parallel()
 
+	got, ok := didKey(testP256Key(t))
+	require.True(t, ok)
+	assert.Equal(t, "did:key:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169", got)
+
+	_, ok = didKey("not a key")
+	assert.False(t, ok)
+}
+
+func TestRecordToCatalog_TrustManifestsFromSignatures(t *testing.T) {
+	t.Parallel()
+
+	payload := base64.StdEncoding.EncodeToString([]byte("payload"))
 	entry, err := RecordToCatalog(singleModuleRecord(t, "signed-agent"), WithSignatures([]coretypes.ObjectSignature{
-		// Signatures with no payload are skipped entirely.
-		fakeSignature{},
+		// Signatures with no payload, or not verified, are left out.
+		fakeSignature{status: "verified"},
+		fakeSignature{signature: payload, status: "failed", signerType: "oidc", subject: "mailto:eve@example.com"},
+		// Two signatures by one key make one manifest with two attestations.
+		fakeSignature{signature: payload, status: "verified", signerType: "key", publicKey: testP256Key(t)},
 		fakeSignature{
-			signature:   base64.StdEncoding.EncodeToString([]byte("payload")),
-			contentType: "application/vnd.dev.cosign.simplesigning.v1+json",
-			signerType:  "oidc",
-			issuer:      "https://accounts.example.com",
-			subject:     "https://user@example.com",
-			certIssuer:  "sigstore",
+			signature: payload, status: "verified", signerType: "key", publicKey: testP256Key(t),
+			contentType: "application/vnd.dev.sigstore.bundle.v0.3+json",
 		},
+		fakeSignature{
+			signature: payload, status: "verified", signerType: "oidc", issuer: "https://token.actions.githubusercontent.com",
+			subject: "https://github.com/acme/agent/.github/workflows/release.yml@refs/heads/main",
+		},
+		fakeSignature{
+			signature: payload, status: "verified", signerType: "oidc", issuer: "https://accounts.google.com",
+			subject: "alice@example.com",
+		},
+		// A signer with no URI form is left out.
+		fakeSignature{signature: payload, status: "verified", signerType: "oidc", subject: "not a uri"},
 	}))
 	require.NoError(t, err)
 
-	manifest := entry.GetTrustManifest()
-	require.NotNil(t, manifest)
+	manifests := entry.GetTrustManifests()
+	contributors := make([]string, 0, len(manifests))
 
-	require.Len(t, manifest.GetAttestations(), 1)
-	attestation := manifest.GetAttestations()[0]
-	assert.Equal(t, "publisher-identity", attestation.GetType())
-	assert.Equal(t, uint64(len("payload")), attestation.GetSize())
-	assert.Contains(t, attestation.GetUri(), "application/vnd.dev.cosign.simplesigning.v1+json;base64,")
+	for _, manifest := range manifests {
+		contributors = append(contributors, manifest.GetContributor())
+	}
 
-	require.Len(t, manifest.GetProvenance(), 1)
-	provenance := manifest.GetProvenance()[0]
-	assert.Equal(t, "derivedFrom", provenance.GetRelation())
-	// The scheme prefix is trimmed from both issuer and subject.
-	assert.Equal(t, "urn:air:org.agntcy:signer:oidc:sigstore:accounts.example.com:user@example.com", provenance.GetSourceId())
-	assert.Equal(t, attestation.GetDigest(), provenance.GetSignatureRef())
+	assert.Equal(t, []string{
+		"did:key:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169",
+		"https://github.com/acme/agent/.github/workflows/release.yml@refs/heads/main",
+		"mailto:alice@example.com",
+	}, contributors)
+
+	require.Len(t, manifests[0].GetAttestations(), 2)
+	attestation := manifests[0].GetAttestations()[1]
+	assert.Equal(t, "record-signature", attestation.GetType())
+	assert.Equal(t, uint32(len("payload")), attestation.GetSize())
+	assert.Equal(t, "data:application/vnd.dev.sigstore.bundle.v0.3+json;base64,"+payload, attestation.GetUri())
+	assert.Equal(t, "sha256:239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5", attestation.GetDigest())
+	assert.Empty(t, manifests[0].GetProvenance())
 }
 
 func TestRecordToCatalog_NoTrustManifestWithoutSignatures(t *testing.T) {
@@ -722,7 +778,24 @@ func TestRecordToCatalog_NoTrustManifestWithoutSignatures(t *testing.T) {
 	entry, err := RecordToCatalog(singleModuleRecord(t, "unsigned-agent"),
 		WithSignatures([]coretypes.ObjectSignature{fakeSignature{}}))
 	require.NoError(t, err)
-	assert.Nil(t, entry.GetTrustManifest())
+	assert.Empty(t, entry.GetTrustManifests())
+}
+
+func TestSetDataDigest_HashesTheJCSForm(t *testing.T) {
+	t.Parallel()
+
+	data, err := structpb.NewStruct(map[string]any{"b": 1, "a": "x"})
+	require.NoError(t, err)
+
+	entry := &CatalogEntry{Artifact: &CatalogEntry_Data{Data: structpb.NewStructValue(data)}}
+	require.NoError(t, setDataDigest(entry))
+
+	sum := sha256.Sum256([]byte(`{"a":"x","b":1}`))
+	assert.Equal(t, "sha256:"+hex.EncodeToString(sum[:]), entry.GetDigest())
+
+	urlEntry := &CatalogEntry{Artifact: &CatalogEntry_Url{Url: "https://example.com/a.json"}}
+	require.NoError(t, setDataDigest(urlEntry))
+	assert.Nil(t, urlEntry.Digest)
 }
 
 func TestRecordToCatalog_NoExtensionsWhenOptionsEmpty(t *testing.T) {
