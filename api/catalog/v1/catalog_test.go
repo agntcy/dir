@@ -199,6 +199,33 @@ func TestRecordToCatalog(t *testing.T) {
 	}
 }
 
+func TestRecordToCatalog_A2AModuleProjectsTheCard(t *testing.T) {
+	card := map[string]any{
+		"name":    "Supplier",
+		"version": "0.1.0",
+		"supportedInterfaces": []any{
+			map[string]any{"url": "https://agents.example.com/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"},
+		},
+	}
+	data, err := structpb.NewStruct(map[string]any{"card_data": card, "card_schema_version": "v1.0.0"})
+	require.NoError(t, err)
+
+	record := corev1.New(&oasftypesv1.Record{
+		SchemaVersion: "1.0.0",
+		Name:          "supplier",
+		Version:       "0.1.0",
+		Modules:       []*oasftypesv1.Module{{Name: A2AModuleName, Data: data}},
+	})
+	adapter, err := record.Decode()
+	require.NoError(t, err)
+
+	entry, err := RecordToCatalog(adapter)
+	require.NoError(t, err)
+
+	assert.Equal(t, "application/a2a-agent-card+json", entry.GetType())
+	assert.Equal(t, card, entry.GetData().GetStructValue().AsMap())
+}
+
 func TestRecordToCatalog_AICatalogModule(t *testing.T) {
 	t.Parallel()
 

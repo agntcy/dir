@@ -39,6 +39,7 @@ const (
 	ProtocolAgentSkillsBundleMediaType = "application/agent-skills+gzip"
 
 	// OASF module names.
+	A2AModuleName         = "integration/a2a"
 	AgentSkillsModuleName = "core/language_model/agentskills"
 	AICatalogModuleName   = "integration/ai_catalog"
 
@@ -80,7 +81,7 @@ var catalogModules = map[string]catalogModuleProjection{
 	"integration/mcp": {
 		MediaType: ProtocolMCPCardJsonMediaType, Label: "MCP", Suffix: "mcp",
 	},
-	"integration/a2a": {
+	A2AModuleName: {
 		MediaType: ProtocolA2ACardJsonMediaType, Label: "A2A", Suffix: "a2a",
 	},
 	AgentSkillsModuleName: {
@@ -320,10 +321,16 @@ func moduleToCatalogEntry(module coretypes.Module) *CatalogEntry {
 // moduleCatalogArtifact returns the entry payload. An AI Catalog document is
 // the embedded module artifact: json, or data when json is absent. A descriptor
 // that only has urls does not project, because the schema requires the
-// document itself. Other modules keep projecting module data.
+// document itself. An A2A entry is the Agent Card the module holds under
+// card_data. Other modules keep projecting module data.
 func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bool) {
 	if module.GetName() != AICatalogModuleName {
-		data, err := structpb.NewStruct(module.GetData())
+		document := module.GetData()
+		if card, ok := document["card_data"].(map[string]any); ok && module.GetName() == A2AModuleName {
+			document = card
+		}
+
+		data, err := structpb.NewStruct(document)
 		if err != nil {
 			return nil, false
 		}
