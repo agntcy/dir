@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Gateway**: with `http_gateway.catalog_signing_key_file` set to a P-256 private key (Helm: `httpGateway.catalogSigning.existingSecret`), the gateway signs every AI Catalog document it serves as the catalog operator, under the spec's `did:web` catalog profile, and serves the operator's DID document at `/.well-known/did.json`. The operator is the `did:web` of `public_url`, which must then be https with no port and no path; it becomes the catalogs' `host.identifier` and the contributor of their Trust Manifests. Each signature expires after `http_gateway.catalog_signature_lifetime` (Helm: `httpGateway.catalogSigning.signatureLifetime`, default 24h) (#2626)
+
 ### Security
 - **Deps**: bump Go to 1.27.5 (CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, CVE-2026-97053), `golang.org/x/net` to v0.64.0 and grpc-health-probe to v0.4.64, and refresh the busybox and Python base image digests
 - **Deps**: zot v2.1.24 (Helm chart v0.1.139) and the Bitnami PostgreSQL image digest, which pick up patched `containerd`, `golang.org/x/net`, OpenSSL, krb5, glibc and SQLite packages

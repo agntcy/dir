@@ -524,10 +524,12 @@ httpGateway:
   # Signs every AI Catalog document the gateway serves as the catalog operator,
   # the did:web of publicURL (https, without a port), and serves that DID's
   # document at /.well-known/did.json. Name an existing Secret that holds a
-  # P-256 private key in PEM form under `key`.
+  # P-256 private key in PEM form under `key`. Each signature expires
+  # signatureLifetime after it is issued (a Go duration; empty means 24h).
   catalogSigning:
     existingSecret: ""
     key: "catalog-signing-key.pem"
+    signatureLifetime: ""
 
   # Port for the HTTP gateway endpoint
   # Used for both the application listen address and Kubernetes service/ingress port

@@ -22,7 +22,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testOperatorDID = "did:web:ai-catalog.example"
+const (
+	testOperatorDID       = "did:web:ai-catalog.example"
+	testSignatureLifetime = time.Hour
+)
 
 func testSigningKey(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, []byte) {
 	t.Helper()
@@ -80,7 +83,7 @@ func TestCatalogSigner_SignsTheDocumentAsServed(t *testing.T) {
 	t.Parallel()
 
 	key, keyPEM := testSigningKey(t, elliptic.P256())
-	signer, err := NewCatalogSigner(testOperatorDID, keyPEM)
+	signer, err := NewCatalogSigner(testOperatorDID, keyPEM, testSignatureLifetime)
 	require.NoError(t, err)
 
 	signer.now = func() time.Time { return time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC) }
@@ -103,6 +106,7 @@ func TestCatalogSigner_SignsTheDocumentAsServed(t *testing.T) {
 	assert.Equal(t, testOperatorDID, parsed.Signature["signer"])
 	assert.Equal(t, "did-web-v1", parsed.Signature["profile"])
 	assert.Equal(t, "2026-12-12T10:00:00Z", parsed.Signature["issuedAt"])
+	assert.Equal(t, "2026-12-12T11:00:00Z", parsed.Signature["expiresAt"])
 	assert.Equal(t, map[string]any{"n": 1.5, "s": "<&>", "z": []any{}}, parsed.Entries[0]["data"])
 
 	// Any change to the document breaks the signature.
@@ -115,18 +119,23 @@ func TestNewCatalogSigner_RequiresAP256Key(t *testing.T) {
 	t.Parallel()
 
 	_, p384 := testSigningKey(t, elliptic.P384())
-	_, err := NewCatalogSigner(testOperatorDID, p384)
+	_, err := NewCatalogSigner(testOperatorDID, p384, testSignatureLifetime)
 	require.ErrorIs(t, err, errNotP256Key)
 
-	_, err = NewCatalogSigner(testOperatorDID, []byte("not a key"))
+	_, err = NewCatalogSigner(testOperatorDID, []byte("not a key"), testSignatureLifetime)
 	require.Error(t, err)
+
+	// expiresAt is a whole second after issuedAt at the earliest.
+	_, p256 := testSigningKey(t, elliptic.P256())
+	_, err = NewCatalogSigner(testOperatorDID, p256, time.Second-1)
+	require.ErrorIs(t, err, errSignatureLifetime)
 }
 
 func TestCatalogSigner_DIDDocumentAuthorizesTheKey(t *testing.T) {
 	t.Parallel()
 
 	key, keyPEM := testSigningKey(t, elliptic.P256())
-	signer, err := NewCatalogSigner(testOperatorDID, keyPEM)
+	signer, err := NewCatalogSigner(testOperatorDID, keyPEM, testSignatureLifetime)
 	require.NoError(t, err)
 
 	raw, err := signer.DIDDocument()

@@ -118,6 +118,10 @@ const (
 
 	// DefaultHTTPGatewayCatalogTitle is the default AI Catalog UI title.
 	DefaultHTTPGatewayCatalogTitle = "AI Catalog"
+
+	// DefaultCatalogSignatureLifetime is how long a signed AI Catalog document
+	// stays verifiable after the gateway serves it.
+	DefaultCatalogSignatureLifetime = 24 * time.Hour
 )
 
 var logger = logging.Logger("config")
@@ -209,11 +213,18 @@ type HTTPGatewayConfig struct {
 	// operator, the did:web of PublicURL, and serves that DID's document at
 	// /.well-known/did.json.
 	CatalogSigningKeyFile string `json:"catalog_signing_key_file,omitempty" mapstructure:"catalog_signing_key_file"`
+
+	// CatalogSignatureLifetime is how long a signed AI Catalog document stays
+	// verifiable: each signature's expiresAt is this long after its issuedAt,
+	// so an old copy of the catalog stops verifying.
+	CatalogSignatureLifetime time.Duration `json:"catalog_signature_lifetime,omitempty" mapstructure:"catalog_signature_lifetime"`
 }
 
 // OperatorDID is the root did:web of PublicURL, which signs the catalog when
 // CatalogSigningKeyFile is set. AI Catalog's did:web profile requires an https
-// URL whose host is a lowercase domain name without a port.
+// URL whose host is a lowercase domain name without a port, and a root DID: a
+// path would be dropped, while the DID document is served at the gateway's own
+// root.
 func (c HTTPGatewayConfig) OperatorDID() (string, error) {
 	u, err := url.Parse(c.PublicURL)
 	if err != nil {
@@ -221,8 +232,9 @@ func (c HTTPGatewayConfig) OperatorDID() (string, error) {
 	}
 
 	host := u.Hostname()
-	if u.Scheme != "https" || u.Port() != "" || host == "" || host != strings.ToLower(host) || net.ParseIP(host) != nil {
-		return "", fmt.Errorf("public_url %q must be https with a lowercase domain name and no port to sign the catalog as did:web", c.PublicURL)
+	if u.Scheme != "https" || u.Port() != "" || host == "" || host != strings.ToLower(host) || net.ParseIP(host) != nil ||
+		strings.Trim(u.Path, "/") != "" {
+		return "", fmt.Errorf("public_url %q must be https with a lowercase domain name, no port and no path to sign the catalog as did:web", c.PublicURL)
 	}
 
 	return "did:web:" + host, nil
@@ -242,6 +254,10 @@ func (c HTTPGatewayConfig) WithDefaults() HTTPGatewayConfig {
 
 	if strings.TrimSpace(out.CatalogTitle) == "" {
 		out.CatalogTitle = DefaultHTTPGatewayCatalogTitle
+	}
+
+	if out.CatalogSignatureLifetime == 0 {
+		out.CatalogSignatureLifetime = DefaultCatalogSignatureLifetime
 	}
 
 	return out
@@ -722,6 +738,9 @@ func LoadConfig(opts ...ConfigOption) (*Config, error) {
 	v.SetDefault("http_gateway.catalog_title", DefaultHTTPGatewayCatalogTitle)
 
 	_ = v.BindEnv("http_gateway.catalog_signing_key_file")
+
+	_ = v.BindEnv("http_gateway.catalog_signature_lifetime")
+	v.SetDefault("http_gateway.catalog_signature_lifetime", DefaultCatalogSignatureLifetime)
 
 	//
 	// Extractor configuration (gateway natural-language search)

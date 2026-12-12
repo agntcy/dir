@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/agntcy/dir/server/config"
 	"github.com/stretchr/testify/assert"
@@ -48,25 +49,32 @@ func TestCatalogSignerFromConfig(t *testing.T) {
 		wantDID string
 		wantErr string
 	}{
-		{name: "no signing key", cfg: config.HTTPGatewayConfig{PublicURL: publicURL}},
+		{name: "no signing key", cfg: config.HTTPGatewayConfig{CatalogSignatureLifetime: time.Hour, PublicURL: publicURL}},
 		{
 			name:    "signs as the did:web of public_url",
-			cfg:     config.HTTPGatewayConfig{PublicURL: publicURL, CatalogSigningKeyFile: p256},
+			cfg:     config.HTTPGatewayConfig{CatalogSignatureLifetime: time.Hour, PublicURL: publicURL, CatalogSigningKeyFile: p256},
 			wantDID: "did:web:ai-catalog.example",
 		},
 		{
 			name:    "public_url has no did:web",
-			cfg:     config.HTTPGatewayConfig{PublicURL: "http://localhost:8889", CatalogSigningKeyFile: p256},
+			cfg:     config.HTTPGatewayConfig{CatalogSignatureLifetime: time.Hour, PublicURL: "http://localhost:8889", CatalogSigningKeyFile: p256},
 			wantErr: "catalog signing: public_url",
 		},
 		{
 			name:    "missing key file",
-			cfg:     config.HTTPGatewayConfig{PublicURL: publicURL, CatalogSigningKeyFile: filepath.Join(t.TempDir(), "missing.pem")},
+			cfg:     config.HTTPGatewayConfig{CatalogSignatureLifetime: time.Hour, PublicURL: publicURL, CatalogSigningKeyFile: filepath.Join(t.TempDir(), "missing.pem")},
 			wantErr: "read catalog signing key",
 		},
 		{
+			name: "signature lifetime under a second",
+			cfg: config.HTTPGatewayConfig{
+				CatalogSignatureLifetime: time.Millisecond, PublicURL: publicURL, CatalogSigningKeyFile: p256,
+			},
+			wantErr: "catalog signing: catalog signature lifetime",
+		},
+		{
 			name:    "not a P-256 key",
-			cfg:     config.HTTPGatewayConfig{PublicURL: publicURL, CatalogSigningKeyFile: p384},
+			cfg:     config.HTTPGatewayConfig{CatalogSignatureLifetime: time.Hour, PublicURL: publicURL, CatalogSigningKeyFile: p384},
 			wantErr: "catalog signing: catalog signing key must be a P-256",
 		},
 	}
@@ -106,9 +114,10 @@ func TestNewHTTPGateway(t *testing.T) {
 	t.Parallel()
 
 	cfg := config.HTTPGatewayConfig{
-		ListenAddress:         "127.0.0.1:0",
-		PublicURL:             "https://ai-catalog.example",
-		CatalogSigningKeyFile: writeSigningKey(t, elliptic.P256()),
+		CatalogSignatureLifetime: time.Hour,
+		ListenAddress:            "127.0.0.1:0",
+		PublicURL:                "https://ai-catalog.example",
+		CatalogSigningKeyFile:    writeSigningKey(t, elliptic.P256()),
 	}
 
 	gateway, err := newHTTPGateway(context.Background(), cfg, "127.0.0.1:1", nil)

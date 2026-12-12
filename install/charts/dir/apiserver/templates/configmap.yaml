@@ -34,6 +34,9 @@ data:
     {{- with (.Values.httpGateway.catalogSigning | default dict).existingSecret }}
     {{- $_ := set $gwConfig "catalog_signing_key_file" "/etc/agntcy/dir/catalog-signing/key.pem" }}
     {{- end }}
+    {{- with (.Values.httpGateway.catalogSigning | default dict).signatureLifetime }}
+    {{- $_ := set $gwConfig "catalog_signature_lifetime" . }}
+    {{- end }}
     {{- $_ := set $config "http_gateway" $gwConfig }}
     {{- end }}
     {{- /* Point the extractor at the OASF-SDK server when one is reachable */ -}}

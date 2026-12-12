@@ -36,21 +36,30 @@ const (
 	es256SignatureSize = 2 * p256CoordinateSize
 )
 
-var errNotP256Key = errors.New("catalog signing key must be a P-256 (ES256) private key")
+var (
+	errNotP256Key        = errors.New("catalog signing key must be a P-256 (ES256) private key")
+	errSignatureLifetime = errors.New("catalog signature lifetime must be at least a second")
+)
 
 // CatalogSigner signs the AI Catalog documents the gateway serves as their
 // operator, under AI Catalog's did:web catalog profile: a detached ES256 JWS
 // whose signer is the operator's root did:web, which the document's
 // host.identifier names.
 type CatalogSigner struct {
-	did string
-	key *ecdsa.PrivateKey
-	now func() time.Time
+	did      string
+	key      *ecdsa.PrivateKey
+	lifetime time.Duration
+	now      func() time.Time
 }
 
 // NewCatalogSigner returns a signer for did with a PEM-encoded P-256 private
-// key, in SEC 1 or PKCS #8 form.
-func NewCatalogSigner(did string, keyPEM []byte) (*CatalogSigner, error) {
+// key, in SEC 1 or PKCS #8 form, whose signatures expire lifetime after they
+// are issued.
+func NewCatalogSigner(did string, keyPEM []byte, lifetime time.Duration) (*CatalogSigner, error) {
+	if lifetime < time.Second {
+		return nil, errSignatureLifetime
+	}
+
 	block, _ := pem.Decode(keyPEM)
 	if block == nil {
 		return nil, errors.New("catalog signing key has no PEM block")
@@ -76,7 +85,7 @@ func NewCatalogSigner(did string, keyPEM []byte) (*CatalogSigner, error) {
 		return nil, errNotP256Key
 	}
 
-	return &CatalogSigner{did: did, key: ecKey, now: time.Now}, nil
+	return &CatalogSigner{did: did, key: ecKey, lifetime: lifetime, now: time.Now}, nil
 }
 
 func (s *CatalogSigner) keyID() string { return s.did + catalogKeyFragment }
@@ -89,10 +98,12 @@ func (s *CatalogSigner) Sign(document []byte) ([]byte, error) {
 		return nil, fmt.Errorf("parse catalog document: %w", err)
 	}
 
+	issuedAt := s.now().UTC().Truncate(time.Second)
 	signature := map[string]string{
-		"signer":   s.did,
-		"profile":  catalogSignatureProfile,
-		"issuedAt": s.now().UTC().Format(time.RFC3339),
+		"signer":    s.did,
+		"profile":   catalogSignatureProfile,
+		"issuedAt":  issuedAt.Format(time.RFC3339),
+		"expiresAt": issuedAt.Add(s.lifetime).Format(time.RFC3339),
 	}
 
 	unsigned, err := withSignature(members, signature)

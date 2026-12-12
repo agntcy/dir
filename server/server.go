@@ -607,7 +607,7 @@ func catalogSignerFromConfig(cfg config.HTTPGatewayConfig) (*gateway.CatalogSign
 		return nil, fmt.Errorf("read catalog signing key: %w", err)
 	}
 
-	signer, err := gateway.NewCatalogSigner(did, keyPEM)
+	signer, err := gateway.NewCatalogSigner(did, keyPEM, cfg.CatalogSignatureLifetime)
 	if err != nil {
 		return nil, fmt.Errorf("catalog signing: %w", err)
 	}

@@ -207,6 +207,10 @@ func TestCatalogQueries_NameTheHostAsTrustContributor(t *testing.T) {
 	}{
 		"public_url":    {cfg: config.HTTPGatewayConfig{PublicURL: "https://ai-catalog.example"}, want: "https://ai-catalog.example"},
 		"no public_url": {want: catalogv1.GetCatalogUrnFor("host", "hostId")},
+		"catalog signing": {
+			cfg:  config.HTTPGatewayConfig{PublicURL: "https://ai-catalog.example", CatalogSigningKeyFile: "/keys/catalog.pem"},
+			want: "did:web:ai-catalog.example",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := &fakeCatalogDB{entries: []*catalogv1.CatalogEntry{entry("a")}}

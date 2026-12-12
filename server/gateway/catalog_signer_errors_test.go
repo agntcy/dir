@@ -27,7 +27,7 @@ func TestNewCatalogSigner_KeyForms(t *testing.T) {
 	sec1, err := x509.MarshalECPrivateKey(key)
 	require.NoError(t, err)
 
-	signer, err := NewCatalogSigner(testOperatorDID, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: sec1}))
+	signer, err := NewCatalogSigner(testOperatorDID, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: sec1}), testSignatureLifetime)
 	require.NoError(t, err)
 
 	signed, err := signer.Sign([]byte(`{"specVersion":"0.9","entries":[]}`))
@@ -37,7 +37,7 @@ func TestNewCatalogSigner_KeyForms(t *testing.T) {
 	assert.True(t, valid)
 
 	for _, keyType := range []string{"EC PRIVATE KEY", "PRIVATE KEY"} {
-		_, err := NewCatalogSigner(testOperatorDID, pem.EncodeToMemory(&pem.Block{Type: keyType, Bytes: []byte("not der")}))
+		_, err := NewCatalogSigner(testOperatorDID, pem.EncodeToMemory(&pem.Block{Type: keyType, Bytes: []byte("not der")}), testSignatureLifetime)
 		require.ErrorContains(t, err, "parse catalog signing key", keyType)
 	}
 }
@@ -46,7 +46,7 @@ func TestCatalogSigner_DocumentsItCannotSign(t *testing.T) {
 	t.Parallel()
 
 	_, keyPEM := testSigningKey(t, elliptic.P256())
-	signer, err := NewCatalogSigner(testOperatorDID, keyPEM)
+	signer, err := NewCatalogSigner(testOperatorDID, keyPEM, testSignatureLifetime)
 	require.NoError(t, err)
 
 	_, err = signer.Sign([]byte(`[]`))
@@ -96,7 +96,7 @@ func TestSigningMarshaler_ReturnsMarshalErrors(t *testing.T) {
 	t.Parallel()
 
 	_, keyPEM := testSigningKey(t, elliptic.P256())
-	signer, err := NewCatalogSigner(testOperatorDID, keyPEM)
+	signer, err := NewCatalogSigner(testOperatorDID, keyPEM, testSignatureLifetime)
 	require.NoError(t, err)
 
 	marshaler := &signingMarshaler{Marshaler: failingMarshaler{}, signer: signer}

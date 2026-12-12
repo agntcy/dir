@@ -48,7 +48,7 @@ func TestGateway_SignsCatalogDocuments(t *testing.T) {
 	t.Cleanup(grpcServer.Stop)
 
 	key, keyPEM := testSigningKey(t, elliptic.P256())
-	signer, err := NewCatalogSigner(testOperatorDID, keyPEM)
+	signer, err := NewCatalogSigner(testOperatorDID, keyPEM, testSignatureLifetime)
 	require.NoError(t, err)
 
 	server, err := New(context.Background(), Options{
