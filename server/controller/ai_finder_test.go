@@ -751,6 +751,32 @@ func TestGetCatalog_IndexOfPages(t *testing.T) {
 	}
 }
 
+// The index's page URLs keep the request's order, so its pages split the same
+// sequence of entries.
+func TestGetCatalog_IndexPagesKeepTheOrder(t *testing.T) {
+	entries := make([]*catalogv1.CatalogEntry, 150)
+	for i := range entries {
+		entries[i] = entry(fmt.Sprintf("e%03d", i))
+	}
+
+	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{entries: entries}, servesEverything(), config.HTTPGatewayConfig{
+		PublicURL: "https://ai-catalog.example",
+	}, nil)
+
+	resp, err := ctrl.GetCatalog(context.Background(), &catalogv1.GetCatalogRequest{
+		Filter:  "type=application/a2a-agent-card+json",
+		OrderBy: "name DESC",
+	})
+	require.NoError(t, err)
+	require.Len(t, resp.GetCatalog().GetEntries(), 2)
+
+	for _, page := range resp.GetCatalog().GetEntries() {
+		pageURL, err := url.Parse(page.GetUrl())
+		require.NoError(t, err)
+		assert.Equal(t, "name DESC", pageURL.Query().Get("order_by"))
+	}
+}
+
 // fakeStoreAPI implements types.StoreAPI for testing.
 type fakeStoreAPI struct {
 	record *corev1.Record
