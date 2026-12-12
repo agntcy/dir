@@ -586,51 +586,58 @@ func parseCatalogEntryFromListResponse(body []byte, cid string) (catalog.Catalog
 	return catalog.CatalogEntry{}, fmt.Errorf("catalog entry containing %q not found", cid)
 }
 
-func TestParseCatalogDocument_ProtoJSONAttestationSize(t *testing.T) {
+// Directory serves AI Catalog documents with protojson, so the SDK must read
+// that output as is: trustManifests with a contributor, and the attestation
+// size as a JSON number (protojson writes 64-bit integers as strings).
+func TestParseCatalogDocument_ProtoJSONTrustManifests(t *testing.T) {
 	t.Parallel()
 
-	raw := []byte(`{
-  "specVersion": "1.0",
-  "host": {"displayName": "AGNTCY Directory", "identifier": "http://localhost:19892"},
-  "entries": [{
-    "identifier": "urn:air:org.agntcy:cid:abc",
-    "displayName": "signed",
-    "type": "application/a2a-agent-card+json",
-    "data": {"name": "agent"},
-    "trustManifest": {
-      "identity": "urn:air:org.agntcy:cid:abc",
-      "attestations": [{
-        "type": "publisher-identity",
-        "uri": "data:application/octet-stream;base64,YQ==",
-        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "size": "1"
-      }]
-    }
-  }]
-}`)
+	const contributor = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
 
-	// The SDK ignores the singular wire field, so the string size is invisible
-	// until normalization moves trustManifest onto trustManifests.
-	if _, err := catalog.Parse(raw); err != nil {
-		t.Fatalf("unnormalized wire JSON should parse, got %v", err)
+	wire := &catalogv1.AICatalog{
+		SpecVersion: catalogSDKSpecVersion,
+		Host: &catalogv1.HostInfo{
+			DisplayName: "AGNTCY Directory",
+			Identifier:  new("http://localhost:19892"),
+		},
+		Entries: []*catalogv1.CatalogEntry{{
+			Identifier:  "urn:air:org.agntcy:cid:abc",
+			DisplayName: "signed",
+			Type:        "application/a2a-agent-card+json",
+			Artifact:    &catalogv1.CatalogEntry_Url{Url: "https://example.com/agent-card.json"},
+			TrustManifests: []*catalogv1.TrustManifest{{
+				Contributor: contributor,
+				Attestations: []*catalogv1.Attestation{{
+					Type:   "record-signature",
+					Uri:    "data:application/octet-stream;base64,YQ==",
+					Digest: new("sha256:" + strings.Repeat("a", 64)),
+					Size:   new(uint32(1)),
+				}},
+			}},
+		}},
 	}
 
-	doc, err := parseCatalogDocument(raw)
+	raw, err := protojson.Marshal(wire)
 	if err != nil {
-		t.Fatalf("parseCatalogDocument: %v", err)
+		t.Fatalf("protojson.Marshal: %v", err)
+	}
+
+	doc, err := catalog.Parse(raw)
+	if err != nil {
+		t.Fatalf("SDK could not parse Directory's protojson output: %v\n%s", err, raw)
 	}
 
 	result := validate.Validate(doc)
 	if !result.IsValid {
-		t.Fatalf("normalized catalog invalid: %+v", result.Errors)
+		t.Fatalf("catalog invalid: %+v", result.Errors)
 	}
 
 	if len(doc.Entries) != 1 || len(doc.Entries[0].TrustManifests) != 1 {
-		t.Fatalf("wire trust manifest was not parsed: %+v", doc.Entries)
+		t.Fatalf("trust manifest was not parsed: %+v", doc.Entries)
 	}
 
 	manifest := doc.Entries[0].TrustManifests[0]
-	if manifest.Contributor != "urn:air:org.agntcy:cid:abc" {
+	if manifest.Contributor != contributor {
 		t.Fatalf("contributor = %q", manifest.Contributor)
 	}
 
