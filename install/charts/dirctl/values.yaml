@@ -12,6 +12,8 @@ global:
 image:
   repository: ghcr.io/agntcy/dir-ctl
   tag: latest
+  # Pins the image by digest (sha256:...); the tag is then ignored.
+  digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
 
