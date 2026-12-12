@@ -621,6 +621,19 @@ func TestWellKnown(t *testing.T) {
 	assertAICatalogWire(t, catalog)
 }
 
+// A signed catalog names its signer, the did:web of the public URL, as host,
+// which AI Catalog's catalog profile requires for operator attribution.
+func TestWellKnown_SignedCatalogHostIsTheOperatorDID(t *testing.T) {
+	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{}, servesEverything(), config.HTTPGatewayConfig{
+		PublicURL:             "https://ai-catalog.example",
+		CatalogSigningKeyFile: "/keys/catalog.pem",
+	}, nil)
+
+	resp, err := ctrl.GetWellKnownCatalog(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, "did:web:ai-catalog.example", resp.GetCatalog().GetHost().GetIdentifier())
+}
+
 func TestGetCatalog(t *testing.T) {
 	db := &fakeCatalogDB{entries: []*catalogv1.CatalogEntry{entry("a"), entry("b")}}
 	ctrl := NewAIFinderController("hostId", db, servesEverything(), config.HTTPGatewayConfig{

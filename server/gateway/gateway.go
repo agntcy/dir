@@ -65,6 +65,11 @@ type Options struct {
 	// (e.g. RegisterAIFinder).
 	RegisterHandlers func(ctx context.Context, mux *runtime.ServeMux, conn *grpc.ClientConn) error
 
+	// CatalogSigner, when set, signs every AI Catalog document the gateway
+	// serves, and the gateway serves the signer's DID document at
+	// /.well-known/did.json.
+	CatalogSigner *CatalogSigner
+
 	// UIConfig supplies deployment-specific settings for the embedded catalog UI.
 	UIConfig UIConfig
 }
@@ -110,10 +115,23 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	// for all other messages.
 	httpBodyMarshaler := &runtime.HTTPBodyMarshaler{Marshaler: jsonMarshaler}
 
+	var marshaler runtime.Marshaler = httpBodyMarshaler
+	if opts.CatalogSigner != nil {
+		marshaler = &signingMarshaler{Marshaler: httpBodyMarshaler, signer: opts.CatalogSigner}
+	}
+
 	mux := runtime.NewServeMux(
-		runtime.WithMarshalerOption(runtime.MIMEWildcard, httpBodyMarshaler),
+		runtime.WithMarshalerOption(runtime.MIMEWildcard, marshaler),
 		runtime.WithForwardResponseOption(setCatalogContentType),
 	)
+
+	if opts.CatalogSigner != nil {
+		if err := serveDIDDocument(mux, opts.CatalogSigner); err != nil {
+			_ = conn.Close()
+
+			return nil, err
+		}
+	}
 
 	if err := opts.RegisterHandlers(ctx, mux, conn); err != nil {
 		_ = conn.Close()
@@ -196,6 +214,25 @@ func setCatalogContentType(_ context.Context, w http.ResponseWriter, resp proto.
 		if _, ok := body.XXX_ResponseBody().(*catalogv1.AICatalog); ok {
 			w.Header().Set("Content-Type", catalogv1.CatalogMediaType)
 		}
+	}
+
+	return nil
+}
+
+// serveDIDDocument serves the catalog signer's DID document where did:web
+// resolves a root DID: /.well-known/did.json.
+func serveDIDDocument(mux *runtime.ServeMux, signer *CatalogSigner) error {
+	document, err := signer.DIDDocument()
+	if err != nil {
+		return err
+	}
+
+	err = mux.HandlePath(http.MethodGet, "/.well-known/did.json", func(w http.ResponseWriter, _ *http.Request, _ map[string]string) {
+		w.Header().Set("Content-Type", "application/did+json")
+		_, _ = w.Write(document)
+	})
+	if err != nil {
+		return fmt.Errorf("register DID document handler: %w", err)
 	}
 
 	return nil

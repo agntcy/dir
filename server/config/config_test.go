@@ -739,3 +739,24 @@ func TestLoadConfig_RefusesANegativePolicyRefreshInterval(t *testing.T) {
 	_, err := LoadConfig()
 	assert.ErrorContains(t, err, "refresh_interval must not be negative")
 }
+
+func TestHTTPGatewayConfig_OperatorDID(t *testing.T) {
+	t.Parallel()
+
+	did, err := HTTPGatewayConfig{PublicURL: "https://ai-catalog.outshift.io"}.OperatorDID()
+	assert.NoError(t, err)
+	assert.Equal(t, "did:web:ai-catalog.outshift.io", did)
+
+	did, err = HTTPGatewayConfig{PublicURL: "https://ai-catalog.example/"}.OperatorDID()
+	assert.NoError(t, err)
+	assert.Equal(t, "did:web:ai-catalog.example", did)
+
+	// AI Catalog's did:web profile takes a root DID of a lowercase domain name.
+	for _, publicURL := range []string{
+		"", "http://ai-catalog.example", "https://ai-catalog.example:8443", "https://AI-Catalog.example",
+		"https://127.0.0.1", "ai-catalog.example",
+	} {
+		_, err := HTTPGatewayConfig{PublicURL: publicURL}.OperatorDID()
+		assert.Error(t, err, publicURL)
+	}
+}
