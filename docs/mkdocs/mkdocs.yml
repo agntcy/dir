@@ -158,6 +158,7 @@ nav:
       - Reference:
           - CLI Reference: dir/dir-cli-reference.md
           - API Reference: dir/dir-api-reference.md
+          - MCP Server: dir/dir-mcp.md
   - Community: community.md
   - Specification: https://datatracker.ietf.org/doc/draft-mp-agntcy-ads
   - Blog: https://blogs.agntcy.org/
