@@ -759,4 +759,7 @@ func TestHTTPGatewayConfig_OperatorDID(t *testing.T) {
 		_, err := HTTPGatewayConfig{PublicURL: publicURL}.OperatorDID()
 		assert.Error(t, err, publicURL)
 	}
+
+	_, err = HTTPGatewayConfig{PublicURL: "https://ai catalog.example"}.OperatorDID()
+	assert.ErrorContains(t, err, "parse public_url")
 }

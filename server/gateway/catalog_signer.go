@@ -95,7 +95,7 @@ func (s *CatalogSigner) Sign(document []byte) ([]byte, error) {
 		"issuedAt": s.now().UTC().Format(time.RFC3339),
 	}
 
-	unsigned, err := withMember(members, "signature", signature)
+	unsigned, err := withSignature(members, signature)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *CatalogSigner) Sign(document []byte) ([]byte, error) {
 
 	signature["jws"] = encodedHeader + ".." + base64.RawURLEncoding.EncodeToString(raw)
 
-	return withMember(members, "signature", signature)
+	return withSignature(members, signature)
 }
 
 // DIDDocument is the operator's DID document, which authorizes the signing
@@ -162,14 +162,15 @@ func (s *CatalogSigner) DIDDocument() ([]byte, error) {
 	return document, nil
 }
 
-// withMember encodes members with name set to value, without HTML escaping.
-func withMember(members map[string]json.RawMessage, name string, value any) ([]byte, error) {
+// withSignature encodes members with signature set to value, without HTML
+// escaping.
+func withSignature(members map[string]json.RawMessage, value any) ([]byte, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
-		return nil, fmt.Errorf("encode %s: %w", name, err)
+		return nil, fmt.Errorf("encode signature: %w", err)
 	}
 
-	members[name] = raw
+	members["signature"] = raw
 
 	var out bytes.Buffer
 

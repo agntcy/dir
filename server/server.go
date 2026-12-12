@@ -370,13 +370,7 @@ func New(ctx context.Context, cfg *config.Config, opts ...ServerOption) (*Server
 		_, grpcPort, _ := net.SplitHostPort(cfg.ListenAddress)
 		grpcEndpoint := net.JoinHostPort("127.0.0.1", grpcPort)
 
-		var gwOpts gateway.Options
-
-		gwOpts, err = httpGatewayOptions(gwCfg, grpcEndpoint, clientOpts)
-		if err == nil {
-			httpGateway, err = gateway.New(ctx, gwOpts)
-		}
-
+		httpGateway, err = newHTTPGateway(ctx, gwCfg, grpcEndpoint, clientOpts)
 		if err != nil {
 			// The extractor's remote gRPC connection is not yet owned by a Server
 			// (Close won't run), so release it here to avoid leaking it.
@@ -576,15 +570,15 @@ func (s Server) Start(ctx context.Context) error {
 	return nil
 }
 
-// httpGatewayOptions builds the HTTP gateway's options, with the AI Catalog
-// signer when a signing key is configured.
-func httpGatewayOptions(cfg config.HTTPGatewayConfig, grpcEndpoint string, dialOpts []grpc.DialOption) (gateway.Options, error) {
+// newHTTPGateway builds the HTTP gateway, with the AI Catalog signer when a
+// signing key is configured.
+func newHTTPGateway(ctx context.Context, cfg config.HTTPGatewayConfig, grpcEndpoint string, dialOpts []grpc.DialOption) (*gateway.Server, error) {
 	signer, err := catalogSignerFromConfig(cfg)
 	if err != nil {
-		return gateway.Options{}, err
+		return nil, err
 	}
 
-	return gateway.Options{
+	return gateway.New(ctx, gateway.Options{ //nolint:wrapcheck // New wraps it as "failed to create HTTP gateway"
 		HTTPAddress:      cfg.ListenAddress,
 		GRPCEndpoint:     grpcEndpoint,
 		GRPCDialOptions:  dialOpts,
@@ -593,7 +587,7 @@ func httpGatewayOptions(cfg config.HTTPGatewayConfig, grpcEndpoint string, dialO
 		UIConfig: gateway.UIConfig{
 			CatalogTitle: cfg.CatalogTitle,
 		},
-	}, nil
+	})
 }
 
 // catalogSignerFromConfig returns the gateway's AI Catalog signer, or nil when
