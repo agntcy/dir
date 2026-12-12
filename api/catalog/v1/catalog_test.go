@@ -226,6 +226,47 @@ func TestRecordToCatalog_A2AModuleProjectsTheCard(t *testing.T) {
 	assert.Equal(t, card, entry.GetData().GetStructValue().AsMap())
 }
 
+func TestRecordToCatalog_MCPModuleProjectsAServerCard(t *testing.T) {
+	remotes := []any{map[string]any{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}}
+	server := map[string]any{
+		"$schema":     "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+		"name":        "io.example/server",
+		"title":       "Example",
+		"description": "An example server",
+		"version":     "1.2.0",
+		"packages":    []any{map[string]any{"registryType": "npm", "identifier": "@example/server"}},
+		"remotes":     remotes,
+	}
+	data, err := structpb.NewStruct(map[string]any{
+		"name":        "io.example/server",
+		"connections": []any{map[string]any{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}},
+		"mcp_data":    server,
+	})
+	require.NoError(t, err)
+
+	record := corev1.New(&oasftypesv1.Record{
+		SchemaVersion: "1.0.0",
+		Name:          "io.example/server",
+		Version:       "1.2.0",
+		Modules:       []*oasftypesv1.Module{{Name: MCPModuleName, Data: data}},
+	})
+	adapter, err := record.Decode()
+	require.NoError(t, err)
+
+	entry, err := RecordToCatalog(adapter)
+	require.NoError(t, err)
+
+	assert.Equal(t, "application/mcp-server-card+json", entry.GetType())
+	assert.Equal(t, map[string]any{
+		"$schema":     MCPServerCardSchema,
+		"name":        "io.example/server",
+		"title":       "Example",
+		"description": "An example server",
+		"version":     "1.2.0",
+		"remotes":     remotes,
+	}, entry.GetData().GetStructValue().AsMap())
+}
+
 func TestRecordToCatalog_AICatalogModule(t *testing.T) {
 	t.Parallel()
 
