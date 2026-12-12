@@ -34,7 +34,7 @@ spec:
       serviceAccountName: {{ include "chart.serviceAccountName" . }}
       containers:
         - name: reconciler
-          image: "{{ .Values.reconciler.image.repository }}:{{ .Values.reconciler.image.tag }}"
+          image: "{{ include "chart.imageRef" (dict "image" .Values.reconciler.image "tag" .Values.reconciler.image.tag) }}"
           imagePullPolicy: {{ .Values.reconciler.image.pullPolicy }}
           env:
             # Secrets are injected via environment variables (override config file)
