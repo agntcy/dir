@@ -52,20 +52,36 @@ type runStore struct {
 func (s *runStore) Pull(_ context.Context, ref *corev1.RecordRef) (*corev1.Record, error) {
 	s.pulls[ref.GetCid()]++
 
-	return s.records[ref.GetCid()], nil
+	record, ok := s.records[ref.GetCid()]
+	if !ok {
+		return nil, errors.New("record not found")
+	}
+
+	return record, nil
 }
 
-// runRunner fails on the records it applies to, which stores a result for
-// them, and reports every other record as not applicable.
+// runRunner fails on appliesTo, cannot scan cannotScan, scans scans, and
+// reports every other record as not applicable.
 type runRunner struct {
-	appliesTo *corev1.Record
+	appliesTo  *corev1.Record
+	cannotScan *corev1.Record
+	scans      *corev1.Record
 }
 
 func (r runRunner) Name() string { return "mcp" }
 
 func (r runRunner) Run(_ context.Context, record *corev1.Record) (*scanner.ScanResult, []*scanner.ScanResult, error) {
-	if record == r.appliesTo {
+	switch record {
+	case r.appliesTo:
 		return nil, nil, errors.New("scanner crashed")
+	case r.cannotScan:
+		return &scanner.ScanResult{
+			Skipped:       true,
+			SkippedReason: "repository unreachable",
+			FailureReason: scanner.FailureSourceUnreachable,
+		}, nil, nil
+	case r.scans:
+		return &scanner.ScanResult{Safe: true}, nil, nil
 	}
 
 	return &scanner.ScanResult{Skipped: true, SkippedReason: "no MCP server"}, nil, nil
@@ -122,5 +138,54 @@ func TestRun_RemembersRecordsNoRunnerAppliesTo(t *testing.T) {
 
 	if got := store.pulls["not-applicable"]; got != 2 {
 		t.Errorf("after the TTL the record was pulled %d times in all, want 2", got)
+	}
+}
+
+// Every outcome that stores a result keeps the record selectable by its scan
+// schedule; only a record no runner applies to is remembered. A record that
+// cannot be pulled is retried on the next pass.
+func TestRun_RemembersOnlyRecordsNoRunnerAppliesTo(t *testing.T) {
+	t.Parallel()
+
+	cannotScan, scanned := &corev1.Record{}, &corev1.Record{}
+	store := &runStore{
+		records: map[string]*corev1.Record{"not-applicable": {}, "cannot-scan": cannotScan, "scanned": scanned},
+		pulls:   map[string]int{},
+	}
+	db := &runDB{cids: []string{"missing", "not-applicable", "cannot-scan", "scanned"}}
+	refStore := &fakeReferrerStore{}
+	task := &Task{
+		config:        Config{TTL: time.Hour},
+		db:            db,
+		store:         store,
+		refStore:      refStore,
+		runners:       []scanner.Runner{runRunner{cannotScan: cannotScan, scans: scanned}},
+		notApplicable: map[string]time.Time{},
+	}
+
+	for range 2 {
+		if err := task.Run(context.Background()); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	}
+
+	for cid, want := range map[string]int{"missing": 2, "not-applicable": 1, "cannot-scan": 2, "scanned": 2} {
+		if got := store.pulls[cid]; got != want {
+			t.Errorf("%s was pulled %d times, want %d", cid, got, want)
+		}
+	}
+
+	// One result per pass for the record that could not be scanned and for the
+	// scanned one; none for the others.
+	if db.upserts != 4 {
+		t.Errorf("stored %d results, want 4", db.upserts)
+	}
+
+	if refStore.walkCalls != 2 {
+		t.Errorf("the scan report was pushed %d times, want once per pass", refStore.walkCalls)
+	}
+
+	if _, remembered := task.notApplicable["missing"]; remembered {
+		t.Error("a record that could not be pulled is remembered as not applicable")
 	}
 }
