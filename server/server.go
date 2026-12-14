@@ -370,15 +370,7 @@ func New(ctx context.Context, cfg *config.Config, opts ...ServerOption) (*Server
 		_, grpcPort, _ := net.SplitHostPort(cfg.ListenAddress)
 		grpcEndpoint := net.JoinHostPort("127.0.0.1", grpcPort)
 
-		httpGateway, err = gateway.New(ctx, gateway.Options{
-			HTTPAddress:      gwCfg.ListenAddress,
-			GRPCEndpoint:     grpcEndpoint,
-			GRPCDialOptions:  clientOpts,
-			RegisterHandlers: gateway.RegisterAIFinder,
-			UIConfig: gateway.UIConfig{
-				CatalogTitle: gwCfg.CatalogTitle,
-			},
-		})
+		httpGateway, err = newHTTPGateway(ctx, gwCfg, grpcEndpoint, clientOpts)
 		if err != nil {
 			// The extractor's remote gRPC connection is not yet owned by a Server
 			// (Close won't run), so release it here to avoid leaking it.
@@ -576,4 +568,51 @@ func (s Server) Start(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+// newHTTPGateway builds the HTTP gateway, with the AI Catalog signer when a
+// signing key is configured.
+func newHTTPGateway(ctx context.Context, cfg config.HTTPGatewayConfig, grpcEndpoint string, dialOpts []grpc.DialOption) (*gateway.Server, error) {
+	signer, err := catalogSignerFromConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return gateway.New(ctx, gateway.Options{ //nolint:wrapcheck // New wraps it as "failed to create HTTP gateway"
+		HTTPAddress:      cfg.ListenAddress,
+		GRPCEndpoint:     grpcEndpoint,
+		GRPCDialOptions:  dialOpts,
+		RegisterHandlers: gateway.RegisterAIFinder,
+		CatalogSigner:    signer,
+		UIConfig: gateway.UIConfig{
+			CatalogTitle: cfg.CatalogTitle,
+		},
+	})
+}
+
+// catalogSignerFromConfig returns the gateway's AI Catalog signer, or nil when
+// no signing key is configured.
+func catalogSignerFromConfig(cfg config.HTTPGatewayConfig) (*gateway.CatalogSigner, error) {
+	if cfg.CatalogSigningKeyFile == "" {
+		return nil, nil //nolint:nilnil
+	}
+
+	did, err := cfg.OperatorDID()
+	if err != nil {
+		return nil, fmt.Errorf("catalog signing: %w", err)
+	}
+
+	keyPEM, err := os.ReadFile(cfg.CatalogSigningKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("read catalog signing key: %w", err)
+	}
+
+	signer, err := gateway.NewCatalogSigner(did, keyPEM, cfg.CatalogSignatureLifetime)
+	if err != nil {
+		return nil, fmt.Errorf("catalog signing: %w", err)
+	}
+
+	logger.Info("AI Catalog documents are signed", "signer", did)
+
+	return signer, nil
 }

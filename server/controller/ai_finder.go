@@ -384,7 +384,15 @@ func (c *aiFinderController) catalogHost() *catalogv1.HostInfo {
 
 // hostIdentifier is this Directory's identity on the AI Catalog documents it
 // serves: their host.identifier and the contributor of their Trust Manifests.
+// When the gateway signs the documents, it is the signer's did:web, as AI
+// Catalog's catalog profile requires.
 func (c *aiFinderController) hostIdentifier() string {
+	if c.cfg.CatalogSigningKeyFile != "" {
+		if did, err := c.cfg.OperatorDID(); err == nil {
+			return did
+		}
+	}
+
 	if c.cfg.PublicURL != "" {
 		return c.cfg.PublicURL
 	}

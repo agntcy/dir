@@ -29,53 +29,54 @@ func TestConfig(t *testing.T) {
 		{
 			Name: "Custom config",
 			EnvVars: map[string]string{
-				"DIRECTORY_SERVER_LISTEN_ADDRESS":                        "example.com:8889",
-				"DIRECTORY_SERVER_STORE_PROVIDER":                        "provider",
-				"DIRECTORY_SERVER_STORE_OCI_LOCAL_DIR":                   "local-dir",
-				"DIRECTORY_SERVER_STORE_OCI_REGISTRY_ADDRESS":            "example.com:5001",
-				"DIRECTORY_SERVER_STORE_OCI_ADVERTISED_REGISTRY_ADDRESS": "public.example.com",
-				"DIRECTORY_SERVER_STORE_OCI_ADVERTISED_INSECURE":         "true",
-				"DIRECTORY_SERVER_STORE_OCI_REPOSITORY_NAME":             "test-dir",
-				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_INSECURE":        "true",
-				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_USERNAME":        "username",
-				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_PASSWORD":        "password",
-				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_ACCESS_TOKEN":    "access-token",
-				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_REFRESH_TOKEN":   "refresh-token",
-				"DIRECTORY_SERVER_ROUTING_LISTEN_ADDRESS":                "/ip4/1.1.1.1/tcp/1",
-				"DIRECTORY_SERVER_ROUTING_BOOTSTRAP_PEERS":               "/ip4/1.1.1.1/tcp/1,/ip4/1.1.1.1/tcp/2",
-				"DIRECTORY_SERVER_ROUTING_KEY_PATH":                      "/path/to/key",
-				"DIRECTORY_SERVER_ROUTING_REFRESH_INTERVAL":              "5s",
-				"DIRECTORY_SERVER_ROUTING_REPUBLISH_INTERVAL":            "10m",
-				"DIRECTORY_SERVER_ROUTING_GOSSIPSUB_REPUBLISH_INTERVAL":  "5m",
-				"DIRECTORY_SERVER_ROUTING_GOSSIPSUB_REPUBLISH_DELAY":     "2ms",
-				"DIRECTORY_SERVER_ROUTING_DISABLE_PRIVATE_IPS":           "true",
-				"DIRECTORY_SERVER_ROUTING_RECORD_TTL":                    "12h",
-				"DIRECTORY_SERVER_ROUTING_CLEANUP_INTERVAL":              "6h",
-				"DIRECTORY_SERVER_ROUTING_MAX_LABEL_AGE":                 "3h",
-				"DIRECTORY_SERVER_ROUTING_BUCKET_SIZE":                   "15",
-				"DIRECTORY_SERVER_ROUTING_CONCURRENCY":                   "3",
-				"DIRECTORY_SERVER_DATABASE_TYPE":                         "postgres",
-				"DIRECTORY_SERVER_DATABASE_POSTGRES_HOST":                "localhost",
-				"DIRECTORY_SERVER_DATABASE_POSTGRES_PORT":                "5432",
-				"DIRECTORY_SERVER_DATABASE_POSTGRES_DATABASE":            "dir",
-				"DIRECTORY_SERVER_DATABASE_POSTGRES_SSL_MODE":            "auto",
-				"DIRECTORY_SERVER_SYNC_AUTH_CONFIG_USERNAME":             "sync-user",
-				"DIRECTORY_SERVER_SYNC_AUTH_CONFIG_PASSWORD":             "sync-password",
-				"DIRECTORY_SERVER_AUTHZ_ENABLED":                         "true",
-				"DIRECTORY_SERVER_AUTHZ_ENFORCER_POLICY_FILE_PATH":       "/tmp/authz_policies.csv",
-				"DIRECTORY_SERVER_POLICY_ENABLED":                        "true",
-				"DIRECTORY_SERVER_POLICY_DIR":                            "/tmp/policies",
-				"DIRECTORY_SERVER_POLICY_REFRESH_INTERVAL":               "2m",
-				"DIRECTORY_SERVER_PUBLICATION_SCHEDULER_INTERVAL":        "10s",
-				"DIRECTORY_SERVER_PUBLICATION_WORKER_COUNT":              "1",
-				"DIRECTORY_SERVER_PUBLICATION_WORKER_TIMEOUT":            "10s",
-				"DIRECTORY_SERVER_HTTP_GATEWAY_ENABLED":                  "true",
-				"DIRECTORY_SERVER_HTTP_GATEWAY_LISTEN_ADDRESS":           "address:123",
-				"DIRECTORY_SERVER_HTTP_GATEWAY_PUBLIC_URL":               "https://example.com",
-				"DIRECTORY_SERVER_HTTP_GATEWAY_CATALOG_TITLE":            "Cisco AI Catalog",
-				"DIRECTORY_SERVER_EXTRACTOR_REMOTE_ADDR":                 "oasf-sdk:5000",
-				"DIRECTORY_SERVER_EXTRACTOR_ASSET_DIR":                   "/var/lib/oasf-extractor",
-				"DIRECTORY_SERVER_EXTRACTOR_OASF_URL":                    "https://schema.example.com",
+				"DIRECTORY_SERVER_LISTEN_ADDRESS":                          "example.com:8889",
+				"DIRECTORY_SERVER_STORE_PROVIDER":                          "provider",
+				"DIRECTORY_SERVER_STORE_OCI_LOCAL_DIR":                     "local-dir",
+				"DIRECTORY_SERVER_STORE_OCI_REGISTRY_ADDRESS":              "example.com:5001",
+				"DIRECTORY_SERVER_STORE_OCI_ADVERTISED_REGISTRY_ADDRESS":   "public.example.com",
+				"DIRECTORY_SERVER_STORE_OCI_ADVERTISED_INSECURE":           "true",
+				"DIRECTORY_SERVER_STORE_OCI_REPOSITORY_NAME":               "test-dir",
+				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_INSECURE":          "true",
+				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_USERNAME":          "username",
+				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_PASSWORD":          "password",
+				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_ACCESS_TOKEN":      "access-token",
+				"DIRECTORY_SERVER_STORE_OCI_AUTH_CONFIG_REFRESH_TOKEN":     "refresh-token",
+				"DIRECTORY_SERVER_ROUTING_LISTEN_ADDRESS":                  "/ip4/1.1.1.1/tcp/1",
+				"DIRECTORY_SERVER_ROUTING_BOOTSTRAP_PEERS":                 "/ip4/1.1.1.1/tcp/1,/ip4/1.1.1.1/tcp/2",
+				"DIRECTORY_SERVER_ROUTING_KEY_PATH":                        "/path/to/key",
+				"DIRECTORY_SERVER_ROUTING_REFRESH_INTERVAL":                "5s",
+				"DIRECTORY_SERVER_ROUTING_REPUBLISH_INTERVAL":              "10m",
+				"DIRECTORY_SERVER_ROUTING_GOSSIPSUB_REPUBLISH_INTERVAL":    "5m",
+				"DIRECTORY_SERVER_ROUTING_GOSSIPSUB_REPUBLISH_DELAY":       "2ms",
+				"DIRECTORY_SERVER_ROUTING_DISABLE_PRIVATE_IPS":             "true",
+				"DIRECTORY_SERVER_ROUTING_RECORD_TTL":                      "12h",
+				"DIRECTORY_SERVER_ROUTING_CLEANUP_INTERVAL":                "6h",
+				"DIRECTORY_SERVER_ROUTING_MAX_LABEL_AGE":                   "3h",
+				"DIRECTORY_SERVER_ROUTING_BUCKET_SIZE":                     "15",
+				"DIRECTORY_SERVER_ROUTING_CONCURRENCY":                     "3",
+				"DIRECTORY_SERVER_DATABASE_TYPE":                           "postgres",
+				"DIRECTORY_SERVER_DATABASE_POSTGRES_HOST":                  "localhost",
+				"DIRECTORY_SERVER_DATABASE_POSTGRES_PORT":                  "5432",
+				"DIRECTORY_SERVER_DATABASE_POSTGRES_DATABASE":              "dir",
+				"DIRECTORY_SERVER_DATABASE_POSTGRES_SSL_MODE":              "auto",
+				"DIRECTORY_SERVER_SYNC_AUTH_CONFIG_USERNAME":               "sync-user",
+				"DIRECTORY_SERVER_SYNC_AUTH_CONFIG_PASSWORD":               "sync-password",
+				"DIRECTORY_SERVER_AUTHZ_ENABLED":                           "true",
+				"DIRECTORY_SERVER_AUTHZ_ENFORCER_POLICY_FILE_PATH":         "/tmp/authz_policies.csv",
+				"DIRECTORY_SERVER_POLICY_ENABLED":                          "true",
+				"DIRECTORY_SERVER_POLICY_DIR":                              "/tmp/policies",
+				"DIRECTORY_SERVER_POLICY_REFRESH_INTERVAL":                 "2m",
+				"DIRECTORY_SERVER_PUBLICATION_SCHEDULER_INTERVAL":          "10s",
+				"DIRECTORY_SERVER_PUBLICATION_WORKER_COUNT":                "1",
+				"DIRECTORY_SERVER_PUBLICATION_WORKER_TIMEOUT":              "10s",
+				"DIRECTORY_SERVER_HTTP_GATEWAY_ENABLED":                    "true",
+				"DIRECTORY_SERVER_HTTP_GATEWAY_LISTEN_ADDRESS":             "address:123",
+				"DIRECTORY_SERVER_HTTP_GATEWAY_PUBLIC_URL":                 "https://example.com",
+				"DIRECTORY_SERVER_HTTP_GATEWAY_CATALOG_TITLE":              "Cisco AI Catalog",
+				"DIRECTORY_SERVER_HTTP_GATEWAY_CATALOG_SIGNATURE_LIFETIME": "1h",
+				"DIRECTORY_SERVER_EXTRACTOR_REMOTE_ADDR":                   "oasf-sdk:5000",
+				"DIRECTORY_SERVER_EXTRACTOR_ASSET_DIR":                     "/var/lib/oasf-extractor",
+				"DIRECTORY_SERVER_EXTRACTOR_OASF_URL":                      "https://schema.example.com",
 			},
 			ExpectedConfig: &Config{
 				ListenAddress: "example.com:8889",
@@ -163,6 +164,8 @@ func TestConfig(t *testing.T) {
 					ListenAddress: "address:123",
 					PublicURL:     "https://example.com",
 					CatalogTitle:  "Cisco AI Catalog",
+
+					CatalogSignatureLifetime: time.Hour,
 				},
 				Extractor: ExtractorConfig{
 					RemoteAddr: "oasf-sdk:5000",
@@ -236,6 +239,8 @@ func TestConfig(t *testing.T) {
 					ListenAddress: DefaultHTTPGatewayAddress,
 					PublicURL:     DefaultHTTPGatewayPublicURL,
 					CatalogTitle:  DefaultHTTPGatewayCatalogTitle,
+
+					CatalogSignatureLifetime: DefaultCatalogSignatureLifetime,
 				},
 			},
 		},
@@ -738,4 +743,40 @@ func TestLoadConfig_RefusesANegativePolicyRefreshInterval(t *testing.T) {
 
 	_, err := LoadConfig()
 	assert.ErrorContains(t, err, "refresh_interval must not be negative")
+}
+
+func TestHTTPGatewayConfig_OperatorDID(t *testing.T) {
+	t.Parallel()
+
+	did, err := HTTPGatewayConfig{PublicURL: "https://ai-catalog.outshift.io"}.OperatorDID()
+	assert.NoError(t, err)
+	assert.Equal(t, "did:web:ai-catalog.outshift.io", did)
+
+	did, err = HTTPGatewayConfig{PublicURL: "https://ai-catalog.example/"}.OperatorDID()
+	assert.NoError(t, err)
+	assert.Equal(t, "did:web:ai-catalog.example", did)
+
+	// AI Catalog's did:web profile takes a root DID of a lowercase domain name.
+	for _, publicURL := range []string{
+		"", "http://ai-catalog.example", "https://ai-catalog.example:8443", "https://AI-Catalog.example",
+		"https://127.0.0.1", "ai-catalog.example",
+	} {
+		_, err := HTTPGatewayConfig{PublicURL: publicURL}.OperatorDID()
+		assert.Error(t, err, publicURL)
+	}
+
+	_, err = HTTPGatewayConfig{PublicURL: "https://ai catalog.example"}.OperatorDID()
+	assert.ErrorContains(t, err, "parse public_url")
+
+	// did:web resolves a root DID's document at the host's root, so a path,
+	// which the DID would drop, is refused.
+	_, err = HTTPGatewayConfig{PublicURL: "https://ai-catalog.example/dir"}.OperatorDID()
+	assert.ErrorContains(t, err, "no path")
+}
+
+func TestHTTPGatewayConfig_SignatureLifetimeDefault(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, DefaultCatalogSignatureLifetime, HTTPGatewayConfig{}.WithDefaults().CatalogSignatureLifetime)
+	assert.Equal(t, time.Hour, HTTPGatewayConfig{CatalogSignatureLifetime: time.Hour}.WithDefaults().CatalogSignatureLifetime)
 }
