@@ -38,8 +38,13 @@ const (
 	ProtocolAgentSkillsMdMediaType     = "application/agent-skills+md"
 	ProtocolAgentSkillsBundleMediaType = "application/agent-skills+gzip"
 
+	// MCPServerCardSchema is the $schema of the MCP Server Cards projected from
+	// integration/mcp modules.
+	MCPServerCardSchema = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
+
 	// OASF module names.
 	A2AModuleName         = "integration/a2a"
+	MCPModuleName         = "integration/mcp"
 	AgentSkillsModuleName = "core/language_model/agentskills"
 	AICatalogModuleName   = "integration/ai_catalog"
 
@@ -78,7 +83,7 @@ func KnownCatalogModuleNames() []string {
 //
 // Mapped from OASF module names: https://schema.oasf.outshift.com/modules
 var catalogModules = map[string]catalogModuleProjection{
-	"integration/mcp": {
+	MCPModuleName: {
 		MediaType: ProtocolMCPCardJsonMediaType, Label: "MCP", Suffix: "mcp",
 	},
 	A2AModuleName: {
@@ -322,12 +327,21 @@ func moduleToCatalogEntry(module coretypes.Module) *CatalogEntry {
 // the embedded module artifact: json, or data when json is absent. A descriptor
 // that only has urls does not project, because the schema requires the
 // document itself. An A2A entry is the Agent Card the module holds under
-// card_data. Other modules keep projecting module data.
+// card_data, and an MCP entry is the Server Card made from the server.json it
+// holds under mcp_data. Other modules keep projecting module data.
 func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bool) {
 	if module.GetName() != AICatalogModuleName {
 		document := module.GetData()
-		if card, ok := document["card_data"].(map[string]any); ok && module.GetName() == A2AModuleName {
-			document = card
+
+		switch module.GetName() {
+		case A2AModuleName:
+			if card, ok := document["card_data"].(map[string]any); ok {
+				document = card
+			}
+		case MCPModuleName:
+			if card, ok := mcpServerCard(document); ok {
+				document = card
+			}
 		}
 
 		data, err := structpb.NewStruct(document)
@@ -367,6 +381,41 @@ func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bo
 	}
 
 	return nil, false
+}
+
+// serverCardMembers are the members an MCP Server Card shares with the MCP
+// Registry's server.json.
+var serverCardMembers = []string{
+	"name", "title", "description", "version", "websiteUrl", "icons", "repository", "remotes", "_meta",
+}
+
+// mcpServerCard returns the MCP Server Card for the server.json an
+// integration/mcp module holds: under mcp_data.server, as OASF defines it, or
+// directly under mcp_data, as the records in the public catalog do. The card is
+// the members it shares with server.json, with the card's $schema. Packages are
+// left out, because a card describes how to reach the server remotely, so a
+// server without remotes gets a card that names it but has nothing to connect
+// to. It reports false when there is no server.json with a name, so the module
+// data is projected instead of an empty card.
+func mcpServerCard(module map[string]any) (map[string]any, bool) {
+	server, _ := module["mcp_data"].(map[string]any)
+	if nested, ok := server["server"].(map[string]any); ok {
+		server = nested
+	}
+
+	if name, _ := server["name"].(string); name == "" {
+		return nil, false
+	}
+
+	card := map[string]any{"$schema": MCPServerCardSchema}
+
+	for _, member := range serverCardMembers {
+		if value, ok := server[member]; ok {
+			card[member] = value
+		}
+	}
+
+	return card, true
 }
 
 func getModuleMediaType(module coretypes.Module, proj catalogModuleProjection) string {
