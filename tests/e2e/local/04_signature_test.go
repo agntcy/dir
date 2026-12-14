@@ -138,7 +138,7 @@ var _ = ginkgo.Describe("Running dirctl end-to-end tests to check signature supp
 	})
 
 	// Regression test for: key-based signatures stored with empty Signature field
-	// cause catalogSignatures() to skip the entry, producing no trustManifest.
+	// cause catalogTrustManifests() to skip the entry, producing no trustManifests.
 	ginkgo.Context("key signature appears in AI catalog after reconciliation", ginkgo.Ordered, func() {
 		var (
 			catalogPaths     *signTestPaths
@@ -181,9 +181,9 @@ var _ = ginkgo.Describe("Running dirctl end-to-end tests to check signature supp
 			_ = testEnv.CLI.Sign(catalogRecordCID, catalogPaths.privateKey).ShouldSucceed()
 		})
 
-		ginkgo.It("should include trustManifest in the AI catalog entry after the reconciler processes the key signature", func(ctx ginkgo.SpecContext) {
+		ginkgo.It("should include trustManifests in the AI catalog entry after the reconciler processes the key signature", func(ctx ginkgo.SpecContext) {
 			// The reconciler (interval: 5s) reads the signature from OCI and stores it in the DB.
-			// catalogSignatures() skips any DB row where Signature=="", so the trustManifest field
+			// catalogTrustManifests() skips any DB row where Signature=="", so the trustManifests field
 			// is only populated when the Signature is correctly persisted by the reconciler.
 			// This test fails when fetcher.go stores base64(ContentBundle) instead of GetSignature()
 			// for key-based signatures, because ContentBundle is always empty for key-based sigs.
@@ -191,7 +191,7 @@ var _ = ginkgo.Describe("Running dirctl end-to-end tests to check signature supp
 				status, body := getAgents(ctx, "")
 				g.Expect(status).To(gomega.Equal(http.StatusOK))
 				g.Expect(body).To(gomega.ContainSubstring(catalogRecordCID))
-				g.Expect(body).To(gomega.ContainSubstring(`"trustManifest"`))
+				g.Expect(body).To(gomega.ContainSubstring(`"trustManifests"`))
 			}).WithContext(ctx).WithTimeout(30 * time.Second).WithPolling(2 * time.Second).Should(gomega.Succeed())
 		})
 	})

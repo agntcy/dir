@@ -274,22 +274,27 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 				responseBody = body
 
 				g.Expect(entry).NotTo(gomega.BeNil())
-				manifest := entry.GetTrustManifest()
-				g.Expect(manifest).NotTo(gomega.BeNil())
-				g.Expect(manifest.GetIdentity()).NotTo(gomega.BeEmpty())
-				g.Expect(manifest.GetSignature()).To(gomega.BeEmpty())
+				g.Expect(entry.GetDigest()).To(gomega.MatchRegexp(`^sha256:[0-9a-f]{64}$`))
+				g.Expect(entry.GetTrustManifests()).To(gomega.HaveLen(1))
+				manifest := entry.GetTrustManifests()[0]
+				// The Directory asserts the manifest under its catalogs' host.identifier,
+				// and names the record's key signer, as a did:key, in its extensions.
+				wellKnownStatus, _, wellKnownBody := getCatalogHTTP(ctx, http.MethodGet, catalogEndpoint("/.well-known/ai-catalog.json"), nil)
+				g.Expect(wellKnownStatus).To(gomega.Equal(http.StatusOK))
+
+				var wellKnown catalogv1.AICatalog
+				g.Expect(protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(wellKnownBody, &wellKnown)).To(gomega.Succeed())
+				g.Expect(manifest.GetContributor()).To(gomega.Equal(wellKnown.GetHost().GetIdentifier()))
+				signer := manifest.GetExtensions()[catalogv1.SignerExtensionKey].GetStructValue().AsMap()
+				g.Expect(signer["identity"]).To(gomega.HavePrefix("did:key:z"))
+				g.Expect(manifest.GetSignature()).To(gomega.BeNil())
 				g.Expect(manifest.GetAttestations()).To(gomega.HaveLen(1))
 				attestation := manifest.GetAttestations()[0]
-				g.Expect(attestation.GetType()).To(gomega.Equal("publisher-identity"))
+				g.Expect(attestation.GetType()).To(gomega.Equal("record-signature"))
 				g.Expect(attestation.GetUri()).To(gomega.HavePrefix("data:"))
 				g.Expect(attestation.GetDigest()).To(gomega.MatchRegexp(`^sha256:[0-9a-f]{64}$`))
 				g.Expect(attestation.GetSize()).To(gomega.BeNumerically(">", 0))
 				g.Expect(attestation.GetDescription()).NotTo(gomega.BeEmpty())
-				g.Expect(manifest.GetProvenance()).To(gomega.HaveLen(1))
-				provenance := manifest.GetProvenance()[0]
-				g.Expect(provenance.GetRelation()).To(gomega.Equal("derivedFrom"))
-				g.Expect(provenance.GetSourceId()).NotTo(gomega.BeEmpty())
-				g.Expect(provenance.GetSignatureRef()).To(gomega.Equal(attestation.GetDigest()))
 			}).WithContext(ctx).WithTimeout(45 * time.Second).WithPolling(2 * time.Second).Should(gomega.Succeed())
 
 			wireEntry := findCatalogEntry(response.GetResults(), recordCID)
@@ -303,7 +308,7 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 			result := validate.Validate(doc)
 			gomega.Expect(result.IsValid).To(gomega.BeTrue(), "SDK validation errors: %+v", result.Errors)
 			gomega.Expect(entry.TrustManifests).NotTo(gomega.BeEmpty())
-			gomega.Expect(entry.TrustManifests[0].Contributor).To(gomega.Equal(wireEntry.GetTrustManifest().GetIdentity()))
+			gomega.Expect(entry.TrustManifests[0].Contributor).To(gomega.Equal(wireEntry.GetTrustManifests()[0].GetContributor()))
 		})
 
 		ginkgo.It("parses natural-language search results with the SDK", func(ctx ginkgo.SpecContext) {
@@ -468,8 +473,6 @@ func normalizeCatalogWireJSON(raw []byte) ([]byte, error) {
 // rewrites protojson 64-bit integers (JSON strings) so encoding/json can
 // unmarshal them into the SDK's numeric fields.
 func normalizeCatalogObjectJSON(value map[string]any) error {
-	rewriteWireTrustManifest(value)
-
 	if err := normalizeTrustManifestList(value["trustManifests"]); err != nil {
 		return err
 	}
@@ -497,37 +500,6 @@ func normalizeCatalogObjectJSON(value map[string]any) error {
 	}
 
 	return nil
-}
-
-// rewriteWireTrustManifest moves a Directory wire trustManifest onto the
-// trustManifests field the AI Catalog SDK reads, and copies identity to contributor.
-func rewriteWireTrustManifest(value map[string]any) {
-	if _, ok := value["trustManifests"]; ok {
-		return
-	}
-
-	manifest, ok := value["trustManifest"].(map[string]any)
-	if !ok {
-		return
-	}
-
-	copyIdentityToContributor(manifest)
-
-	value["trustManifests"] = []any{manifest}
-	delete(value, "trustManifest")
-}
-
-func copyIdentityToContributor(manifest map[string]any) {
-	if _, ok := manifest["contributor"]; ok {
-		return
-	}
-
-	identity, ok := manifest["identity"].(string)
-	if !ok || identity == "" {
-		return
-	}
-
-	manifest["contributor"] = identity
 }
 
 func normalizeTrustManifestList(manifests any) error {
@@ -622,51 +594,58 @@ func parseCatalogEntryFromListResponse(body []byte, cid string) (catalog.Catalog
 	return catalog.CatalogEntry{}, fmt.Errorf("catalog entry containing %q not found", cid)
 }
 
-func TestParseCatalogDocument_ProtoJSONAttestationSize(t *testing.T) {
+// Directory serves AI Catalog documents with protojson, so the SDK must read
+// that output as is: trustManifests with a contributor, and the attestation
+// size as a JSON number (protojson writes 64-bit integers as strings).
+func TestParseCatalogDocument_ProtoJSONTrustManifests(t *testing.T) {
 	t.Parallel()
 
-	raw := []byte(`{
-  "specVersion": "1.0",
-  "host": {"displayName": "AGNTCY Directory", "identifier": "http://localhost:19892"},
-  "entries": [{
-    "identifier": "urn:air:org.agntcy:cid:abc",
-    "displayName": "signed",
-    "type": "application/a2a-agent-card+json",
-    "data": {"name": "agent"},
-    "trustManifest": {
-      "identity": "urn:air:org.agntcy:cid:abc",
-      "attestations": [{
-        "type": "publisher-identity",
-        "uri": "data:application/octet-stream;base64,YQ==",
-        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "size": "1"
-      }]
-    }
-  }]
-}`)
+	const contributor = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
 
-	// The SDK ignores the singular wire field, so the string size is invisible
-	// until normalization moves trustManifest onto trustManifests.
-	if _, err := catalog.Parse(raw); err != nil {
-		t.Fatalf("unnormalized wire JSON should parse, got %v", err)
+	wire := &catalogv1.AICatalog{
+		SpecVersion: catalogSDKSpecVersion,
+		Host: &catalogv1.HostInfo{
+			DisplayName: "AGNTCY Directory",
+			Identifier:  new("http://localhost:19892"),
+		},
+		Entries: []*catalogv1.CatalogEntry{{
+			Identifier:  "urn:air:org.agntcy:cid:abc",
+			DisplayName: "signed",
+			Type:        "application/a2a-agent-card+json",
+			Artifact:    &catalogv1.CatalogEntry_Url{Url: "https://example.com/agent-card.json"},
+			TrustManifests: []*catalogv1.TrustManifest{{
+				Contributor: contributor,
+				Attestations: []*catalogv1.Attestation{{
+					Type:   "record-signature",
+					Uri:    "data:application/octet-stream;base64,YQ==",
+					Digest: new("sha256:" + strings.Repeat("a", 64)),
+					Size:   new(uint32(1)),
+				}},
+			}},
+		}},
 	}
 
-	doc, err := parseCatalogDocument(raw)
+	raw, err := protojson.Marshal(wire)
 	if err != nil {
-		t.Fatalf("parseCatalogDocument: %v", err)
+		t.Fatalf("protojson.Marshal: %v", err)
+	}
+
+	doc, err := catalog.Parse(raw)
+	if err != nil {
+		t.Fatalf("SDK could not parse Directory's protojson output: %v\n%s", err, raw)
 	}
 
 	result := validate.Validate(doc)
 	if !result.IsValid {
-		t.Fatalf("normalized catalog invalid: %+v", result.Errors)
+		t.Fatalf("catalog invalid: %+v", result.Errors)
 	}
 
 	if len(doc.Entries) != 1 || len(doc.Entries[0].TrustManifests) != 1 {
-		t.Fatalf("wire trust manifest was not parsed: %+v", doc.Entries)
+		t.Fatalf("trust manifest was not parsed: %+v", doc.Entries)
 	}
 
 	manifest := doc.Entries[0].TrustManifests[0]
-	if manifest.Contributor != "urn:air:org.agntcy:cid:abc" {
+	if manifest.Contributor != contributor {
 		t.Fatalf("contributor = %q", manifest.Contributor)
 	}
 

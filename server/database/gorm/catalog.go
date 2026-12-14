@@ -132,6 +132,7 @@ func (d *DB) GetCatalogEntries(opts ...types.CatalogQueryOption) ([]*catalogv1.C
 
 		opts := []catalogv1.ConvertOption{
 			catalogv1.WithSignatures(convertSignatures(records[i].Signatures)),
+			catalogv1.WithTrustContributor(cfg.TrustContributor),
 			catalogv1.WithScanReports(convertScanReports(records[i].ScanReports)),
 			catalogv1.WithEntryScanResults(convertScanResults(records[i].ScanResults)),
 			catalogv1.WithTrustStatus(deriveTrustStatus(&records[i])),

@@ -281,6 +281,7 @@ func (c *aiFinderController) GetAgent(ctx context.Context, req *catalogv1.GetAge
 	entries, _, err := c.db.GetCatalogEntries(
 		types.WithCIDs(cid),
 		types.WithLimit(1),
+		types.WithTrustContributor(c.hostIdentifier()),
 	)
 	if err != nil {
 		aiFinderLogger.Error("failed to load catalog entry", "cid", cid, "error", err)
@@ -375,15 +376,20 @@ func (c *aiFinderController) ExportAgent(ctx context.Context, req *catalogv1.Exp
 
 // catalogHost identifies the directory operator on served AI Catalog documents.
 func (c *aiFinderController) catalogHost() *catalogv1.HostInfo {
-	identifier := c.cfg.PublicURL
-	if identifier == "" {
-		identifier = catalogv1.GetCatalogUrnFor("host", c.hostId)
-	}
-
 	return &catalogv1.HostInfo{
 		DisplayName: wellKnownHostDisplayName,
-		Identifier:  &identifier,
+		Identifier:  new(c.hostIdentifier()),
 	}
+}
+
+// hostIdentifier is this Directory's identity on the AI Catalog documents it
+// serves: their host.identifier and the contributor of their Trust Manifests.
+func (c *aiFinderController) hostIdentifier() string {
+	if c.cfg.PublicURL != "" {
+		return c.cfg.PublicURL
+	}
+
+	return catalogv1.GetCatalogUrnFor("host", c.hostId)
 }
 
 // nestedCatalogEntry is a well-known pointer at a filtered GET /v1/catalog document.
@@ -454,7 +460,7 @@ func (c *aiFinderController) listCatalogPage(ctx context.Context, filter, orderB
 		return nil, "", 0, status.Error(codes.Internal, "failed to count catalog entries") //nolint:wrapcheck
 	}
 
-	entries, hasMore, err := c.db.GetCatalogEntries(opts...)
+	entries, hasMore, err := c.db.GetCatalogEntries(append(opts, types.WithTrustContributor(c.hostIdentifier()))...)
 	if err != nil {
 		aiFinderLogger.Error("failed to list catalog entries", "error", err)
 
