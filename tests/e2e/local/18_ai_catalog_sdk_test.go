@@ -78,7 +78,7 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 			status, headers, body := getCatalogHTTP(ctx, http.MethodGet, endpoint, nil)
 
 			gomega.Expect(status).To(gomega.Equal(http.StatusOK))
-			gomega.Expect(headers.Get("Content-Type")).To(gomega.HavePrefix("application/json"))
+			gomega.Expect(headers.Get("Content-Type")).To(gomega.Equal(catalogv1.CatalogMediaType))
 
 			var wire catalogv1.AICatalog
 			gomega.Expect(protojson.Unmarshal(body, &wire)).To(gomega.Succeed())

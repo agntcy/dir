@@ -6,8 +6,12 @@ package gateway
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,4 +116,55 @@ func TestHTTPBodyMarshaler(t *testing.T) {
 	t.Run("falls back to JSONPb for non-HttpBody messages", func(t *testing.T) {
 		assert.Equal(t, "application/json", marshaler.ContentType("not an HttpBody"))
 	})
+}
+
+type fakeFinder struct {
+	catalogv1.UnimplementedAIFinderServiceServer
+}
+
+func (fakeFinder) GetWellKnownCatalog(context.Context, *catalogv1.GetWellKnownCatalogRequest) (*catalogv1.GetWellKnownCatalogResponse, error) {
+	return &catalogv1.GetWellKnownCatalogResponse{Catalog: &catalogv1.AICatalog{SpecVersion: "1.0"}}, nil
+}
+
+func (fakeFinder) GetCatalog(context.Context, *catalogv1.GetCatalogRequest) (*catalogv1.GetCatalogResponse, error) {
+	return &catalogv1.GetCatalogResponse{Catalog: &catalogv1.AICatalog{SpecVersion: "1.0"}}, nil
+}
+
+func (fakeFinder) GetAgent(context.Context, *catalogv1.GetAgentRequest) (*catalogv1.GetAgentResponse, error) {
+	return &catalogv1.GetAgentResponse{Entry: &catalogv1.CatalogEntry{Identifier: "urn:air:example.com:agent"}}, nil
+}
+
+// TestCatalogContentType checks the Content-Type of each kind of response
+// through the gateway, in front of a gRPC AI Finder.
+func TestCatalogContentType(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	grpcServer := grpc.NewServer()
+	catalogv1.RegisterAIFinderServiceServer(grpcServer, fakeFinder{})
+
+	go func() { _ = grpcServer.Serve(listener) }()
+
+	t.Cleanup(grpcServer.Stop)
+
+	server, err := New(context.Background(), Options{
+		HTTPAddress:      ":0",
+		GRPCEndpoint:     listener.Addr().String(),
+		RegisterHandlers: RegisterAIFinder,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = server.Stop(context.Background()) })
+
+	for path, want := range map[string]string{
+		"/.well-known/ai-catalog.json":                                  "application/ai-catalog+json",
+		"/v1/catalog?filter=type%3Dapplication%2Fa2a-agent-card%2Bjson": "application/ai-catalog+json",
+		"/v1/agents/bafy": "application/json",
+	} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil)
+		server.httpServer.Handler.ServeHTTP(recorder, request)
+
+		require.Equal(t, http.StatusOK, recorder.Code, path)
+		assert.Equal(t, want, recorder.Header().Get("Content-Type"), path)
+	}
 }
