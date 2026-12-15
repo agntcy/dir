@@ -456,6 +456,15 @@ apiserver:
     # Enable Zot registry (set to false for external registries like GHCR)
     enabled: true
 
+    # Leave out Zot's "helm test" hook pods. Nothing here runs "helm test", and
+    # the hooks pull alpine:3.18, which the Zot chart hardcodes and has not moved
+    # off. Alpine 3.18 is past end of life, so it no longer receives security
+    # updates and scanners report it as having no data rather than as clean.
+    # Deployments are unaffected either way, but anything that resolves images by
+    # rendering this chart would otherwise pick the image up.
+    test:
+      enabled: false
+
     # Enable default secret mounting
     mountSecret: true
 
