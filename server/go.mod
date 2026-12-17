@@ -13,6 +13,8 @@ require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261202142307-44d8ed8959ae.2
 	buf.build/go/protovalidate v1.4.1
 	cel.dev/cel-go v0.33.4
+	github.com/agntcy/dir-runtime/server v1.6.0
+	github.com/agntcy/dir-runtime/store v1.6.0
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/utils v1.9.2
 	github.com/agntcy/oasf-sdk/pkg v1.1.0
@@ -47,7 +49,7 @@ require (
 	golang.org/x/time v0.16.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261026165753-2ffab32bce7e
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261019180522-ce908d29299b
-	google.golang.org/grpc v1.84.0
+	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2

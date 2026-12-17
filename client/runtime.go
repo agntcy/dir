@@ -7,9 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	runtimev1 "github.com/agntcy/dir/api/runtime/v1"
 	"github.com/agntcy/dir/client/streaming"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 func (c *Client) GetWorkload(ctx context.Context, workloadID string) (*runtimev1.Workload, error) {
@@ -44,6 +47,45 @@ func (c *Client) ListWorkloads(ctx context.Context, labels map[string]string) ([
 	return c.ListWorkloadsWithRequest(ctx, &runtimev1.ListWorkloadsRequest{
 		Labels: labels,
 	})
+}
+
+// ListWorkloadsWithRequestReport returns the workloads matching every filter set
+// in req, together with the providers that failed to answer.
+//
+// A server federating over providers reports a provider it could not reach in a
+// trailer rather than by failing, so a caller that wants the listing and the
+// truth about how complete it is needs both halves. Degraded providers are
+// reported in the server's own words, as "<name>: <reason>", and an empty slice
+// means every provider asked answered.
+func (c *Client) ListWorkloadsWithRequestReport(
+	ctx context.Context,
+	req *runtimev1.ListWorkloadsRequest,
+) ([]*runtimev1.Workload, []string, error) {
+	var trailer metadata.MD
+
+	stream, err := c.DiscoveryServiceClient.ListWorkloads(ctx, req, grpc.Trailer(&trailer))
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create list workload stream: %w", err)
+	}
+
+	var workloads []*runtimev1.Workload
+
+	for {
+		workload, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			// The trailer is read even on failure: it is what distinguishes one bad
+			// provider from a server that could not answer at all.
+			return workloads, trailer.Get(runtimev1.DegradedProvidersTrailer), fmt.Errorf("failed to list workloads: %w", err)
+		}
+
+		workloads = append(workloads, workload)
+	}
+
+	return workloads, trailer.Get(runtimev1.DegradedProvidersTrailer), nil
 }
 
 // ListWorkloadsWithRequest returns the workloads matching every filter set in req.

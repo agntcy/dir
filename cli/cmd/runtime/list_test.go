@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -46,6 +47,7 @@ type fakeDiscovery struct {
 
 	workloads []*runtimev1.Workload
 	got       *runtimev1.ListWorkloadsRequest
+	degraded  []string
 }
 
 func (f *fakeDiscovery) GetWorkload(_ context.Context, req *runtimev1.GetWorkloadRequest, _ ...grpc.CallOption) (*runtimev1.Workload, error) {
@@ -58,8 +60,26 @@ func (f *fakeDiscovery) GetWorkload(_ context.Context, req *runtimev1.GetWorkloa
 	return nil, status.Error(codes.NotFound, "workload not found") //nolint:wrapcheck // a fake server's status error
 }
 
-func (f *fakeDiscovery) ListWorkloads(_ context.Context, req *runtimev1.ListWorkloadsRequest, _ ...grpc.CallOption) (runtimev1.DiscoveryService_ListWorkloadsClient, error) {
+func (f *fakeDiscovery) ListWorkloads(
+	_ context.Context,
+	req *runtimev1.ListWorkloadsRequest,
+	opts ...grpc.CallOption,
+) (runtimev1.DiscoveryService_ListWorkloadsClient, error) {
 	f.got = req
+
+	// A server federating over providers reports the ones that failed in a trailer,
+	// which the real client reads through this call option.
+	for _, opt := range opts {
+		trailer, ok := opt.(grpc.TrailerCallOption)
+		if !ok {
+			continue
+		}
+
+		for _, provider := range f.degraded {
+			*trailer.TrailerAddr = metadata.Join(*trailer.TrailerAddr,
+				metadata.Pairs(runtimev1.DegradedProvidersTrailer, provider))
+		}
+	}
 
 	return &fakeStream{workloads: f.workloads}, nil
 }
@@ -107,6 +127,7 @@ func runRaw(t *testing.T, discovery *fakeDiscovery, args ...string) (string, err
 	var out bytes.Buffer
 
 	listCmd.SetOut(&out)
+	listCmd.SetErr(io.Discard)
 	listCmd.SetContext(ctxUtils.SetClientForContext(context.Background(), c))
 	require.NoError(t, listCmd.ParseFlags(args))
 
@@ -202,10 +223,40 @@ func TestRunList_HumanOutputSummarizesTheAgent(t *testing.T) {
 	}
 }
 
+func TestRunList_SendsTheProviderFilterAndFiltersAgainOnTheClient(t *testing.T) {
+	resetOpts(t)
+
+	discovery := &fakeDiscovery{workloads: []*runtimev1.Workload{
+		{Id: "in-kind", Provider: "kind", Runtime: "kubernetes"},
+		{Id: "in-dev", Provider: "dev", Runtime: "kubernetes"},
+	}}
+
+	listed := run(t, discovery, "--provider", "kind")
+
+	require.Equal(t, []string{"kind"}, discovery.got.GetProviders())
+
+	require.Len(t, listed, 1, "the client must drop what a server without providers didn't filter")
+	require.Equal(t, "in-kind", listed[0].GetId())
+}
+
+func TestRunList_HumanOutputShowsTheProvider(t *testing.T) {
+	resetOpts(t)
+
+	discovery := &fakeDiscovery{workloads: []*runtimev1.Workload{
+		{Id: "in-dev", Provider: "dev", Runtime: "kubernetes"},
+	}}
+
+	out, err := runRaw(t, discovery, "--output", "human")
+	require.NoError(t, err)
+
+	require.Contains(t, out, "  provider: dev\n")
+}
+
 func TestPrintTable_ListsRepeatedValuesUnderEachOther(t *testing.T) {
 	var out bytes.Buffer
 
 	listCmd.SetOut(&out)
+	listCmd.SetErr(io.Discard)
 	printTable(listCmd, []summary{{
 		ID: "w1", Runtime: "docker",
 		Locators: []string{"tcp://0.0.0.0:18081", "tcp://0.0.0.0:18443"},
@@ -303,4 +354,30 @@ func TestRunList_HumanOutputShowsTheHost(t *testing.T) {
 	out, err := runRaw(t, discovery, "--output", "human")
 	require.NoError(t, err)
 	require.Contains(t, out, "  host:     agent-1\n")
+}
+
+// TestRunList_WarnsAboutProvidersThatDidNotAnswer pins that a listing shortened
+// by a provider being down says so, and still succeeds: the warning goes to
+// stderr, so stdout stays pipeable.
+func TestRunList_WarnsAboutProvidersThatDidNotAnswer(t *testing.T) {
+	resetOpts(t)
+
+	discovery := &fakeDiscovery{
+		workloads: []*runtimev1.Workload{{Id: "w1"}},
+		degraded:  []string{"dev: this provider is down"},
+	}
+
+	c := &client.Client{DiscoveryServiceClient: discovery}
+
+	var out, errOut bytes.Buffer
+
+	listCmd.SetOut(&out)
+	listCmd.SetErr(&errOut)
+	listCmd.SetContext(ctxUtils.SetClientForContext(context.Background(), c))
+	require.NoError(t, listCmd.ParseFlags([]string{"--output", "raw"}))
+	require.NoError(t, runList(listCmd))
+
+	require.Contains(t, errOut.String(), "dev: this provider is down")
+	require.Contains(t, out.String(), "w1")
+	require.NotContains(t, out.String(), "warning")
 }

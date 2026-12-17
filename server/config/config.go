@@ -177,6 +177,57 @@ type Config struct {
 	// Extractor configures the OASF taxonomy extractor available to the gateway.
 	// Only consulted when the HTTP gateway is enabled.
 	Extractor ExtractorConfig `json:"extractor,omitzero" mapstructure:"extractor"`
+
+	// Runtime configures the runtime discovery service this server exposes.
+	Runtime RuntimeConfig `json:"runtime,omitzero" mapstructure:"runtime"`
+}
+
+// RuntimeConfig configures serving agntcy.dir.runtime.v1.DiscoveryService: the
+// workloads running the agents this Directory holds records for.
+//
+// Only what serving takes. Where the workloads are read from is the caller's to
+// supply, through server.WithRuntimeStore, because a process that also discovers
+// them configures far more than a process that only serves them — adapters, an
+// ownership ID, a resolver — none of which this server has any use for.
+type RuntimeConfig struct {
+	// Enabled toggles the discovery service. Without a workload source supplied by
+	// the caller it stays unregistered regardless.
+	Enabled bool `json:"enabled,omitempty" mapstructure:"enabled"`
+
+	// OASFSchemaURLs are the OASF schema servers whose A2A card extensions are read
+	// when filtering workloads by agent. Defaults to runtimev1.DefaultOASFSchemaURL.
+	OASFSchemaURLs []string `json:"oasf_schema_urls,omitempty" mapstructure:"oasf_schema_urls"`
+
+	// Providers are the discovery services this server federates over, each serving
+	// the workloads of one runtime it can see. When any are configured they are the
+	// source of workloads, in place of a store supplied by the caller.
+	//
+	// Adding a cluster is adding an entry here. Nothing about a provider needs to be
+	// a dir-runtime server: anything serving DiscoveryService can be one.
+	Providers []ProviderConfig `json:"providers,omitempty" mapstructure:"providers"`
+}
+
+// ProviderConfig is one discovery service to federate over.
+type ProviderConfig struct {
+	// Name identifies the provider, and is recorded on every workload read from it.
+	// It must be unique and is the value --provider filters on.
+	Name string `json:"name" mapstructure:"name"`
+
+	// Address is the provider's gRPC address, e.g. "dir-runtime-kind:8080".
+	Address string `json:"address" mapstructure:"address"`
+
+	// Insecure dials the provider in plaintext. Only for a provider reached over a
+	// network the deployment itself restricts, e.g. one in the same cluster behind a
+	// NetworkPolicy.
+	Insecure bool `json:"insecure,omitempty" mapstructure:"insecure"`
+
+	// CAFile verifies the provider against this PEM bundle instead of the system
+	// roots. Optional.
+	CAFile string `json:"ca_file,omitempty" mapstructure:"ca_file"`
+
+	// ServerName overrides the name verified in the provider's certificate, for a
+	// provider dialled by an address its certificate does not name. Optional.
+	ServerName string `json:"server_name,omitempty" mapstructure:"server_name"`
 }
 
 // AdvertisedOCIAddress returns the OCI endpoint this node advertises to peers

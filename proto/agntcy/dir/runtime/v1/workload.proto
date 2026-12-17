@@ -41,6 +41,19 @@ message Workload {
   // Locators are the endpoints the workload can be reached at,
   // one per protocol endpoint (e.g., an HTTP URL per network address, a SLIM name).
   repeated WorkloadLocator locators = 12;
+
+  // Provider is the discovery provider this workload was read from, named as the
+  // server federating over providers has it configured.
+  //
+  // It is set by the server that read the workload, not by the provider that served
+  // it: a federating server knows which provider it asked, so a provider cannot
+  // claim to be another one. Workloads read from a runtime store directly, rather
+  // than through a provider, leave it empty.
+  //
+  // Without it a merged listing cannot say whose authority a workload carries, and
+  // the names workloads are identified by are not unique across providers: isolation
+  // groups, Kubernetes namespaces and workload names all repeat between clusters.
+  string provider = 13;
 }
 
 // WorkloadLocator is an endpoint a workload can be reached at.

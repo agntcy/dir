@@ -12,10 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	runtimeserver "github.com/agntcy/dir-runtime/server"
+	runtimestoretypes "github.com/agntcy/dir-runtime/store/types"
 	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	eventsv1 "github.com/agntcy/dir/api/events/v1"
 	identityv1 "github.com/agntcy/dir/api/identity/v1"
 	routingv1 "github.com/agntcy/dir/api/routing/v1"
+	runtimev1 "github.com/agntcy/dir/api/runtime/v1"
 	searchv1 "github.com/agntcy/dir/api/search/v1"
 	signv1 "github.com/agntcy/dir/api/sign/v1"
 	storev1 "github.com/agntcy/dir/api/store/v1"
@@ -35,6 +38,7 @@ import (
 	"github.com/agntcy/dir/server/policy"
 	"github.com/agntcy/dir/server/publication"
 	"github.com/agntcy/dir/server/routing"
+	serverruntime "github.com/agntcy/dir/server/runtime"
 	"github.com/agntcy/dir/server/skill"
 	"github.com/agntcy/dir/server/store"
 	"github.com/agntcy/dir/server/types"
@@ -70,6 +74,7 @@ type Server struct {
 	metricsServer      *metrics.Server
 	httpGateway        *gateway.Server
 	oasfExtractor      extractor.Extractor
+	runtimeRegistry    *serverruntime.Registry
 }
 
 // buildConnectionOptions creates gRPC server options for connection management.
@@ -145,7 +150,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 }
 
 type ServerOptions struct {
-	database types.DatabaseAPI
+	database     types.DatabaseAPI
+	runtimeStore runtimestoretypes.StoreReader
 }
 
 type ServerOption func(*ServerOptions)
@@ -153,6 +159,16 @@ type ServerOption func(*ServerOptions)
 func WithDatabase(database types.DatabaseAPI) ServerOption {
 	return func(opts *ServerOptions) {
 		opts.database = database
+	}
+}
+
+// WithRuntimeStore supplies the workloads DiscoveryService serves, and is what
+// decides where they come from: a store a co-located discovery writes into, or
+// a reader federating over remote providers. Without it the service is not
+// registered, however runtime.enabled is set.
+func WithRuntimeStore(store runtimestoretypes.StoreReader) ServerOption {
+	return func(opts *ServerOptions) {
+		opts.runtimeStore = store
 	}
 }
 
@@ -346,6 +362,11 @@ func New(ctx context.Context, cfg *config.Config, opts ...ServerOption) (*Server
 	catalogv1.RegisterAIFinderServiceServer(grpcServer, controller.NewAIFinderController(routingAPI.GetPeerID(), servedDB, recordGate, cfg.HTTPGateway, storeAPI, aiFinderOpts...))
 	registerPolicyAudit(grpcServer, cfg.Authz.Enabled, databaseAPI, storeAPI, enforced)
 
+	runtimeRegistry, err := registerRuntime(grpcServer, cfg.Runtime, o.runtimeStore)
+	if err != nil {
+		return nil, err
+	}
+
 	// Register health service
 	healthChecker.Register(grpcServer)
 
@@ -399,7 +420,50 @@ func New(ctx context.Context, cfg *config.Config, opts ...ServerOption) (*Server
 		metricsServer:      metricsServer,
 		httpGateway:        httpGateway,
 		oasfExtractor:      gwExtractor,
+		runtimeRegistry:    runtimeRegistry,
 	}, nil
+}
+
+// registerRuntime registers DiscoveryService when it is enabled and a source of
+// workloads was supplied.
+//
+// Both are required rather than either: a server told to serve workloads it has
+// no source for would answer every call with an empty list, which reads as "no
+// agents are running" rather than as a misconfiguration.
+func registerRuntime(grpcServer *grpc.Server, cfg config.RuntimeConfig, store runtimestoretypes.StoreReader) (*serverruntime.Registry, error) {
+	if !cfg.Enabled {
+		return nil, nil //nolint:nilnil
+	}
+
+	// Providers win over a local store: a Directory configured to federate is
+	// answering for other people's runtimes, and quietly serving its own instead
+	// would be the wrong answer rather than a smaller one.
+	if len(cfg.Providers) > 0 {
+		registry, err := serverruntime.NewRegistry(cfg.Providers)
+		if err != nil {
+			return nil, fmt.Errorf("failed to configure discovery providers: %w", err)
+		}
+
+		runtimev1.RegisterDiscoveryServiceServer(grpcServer, registry)
+
+		logger.Info("Runtime discovery service registered over providers", "providers", registry.Providers())
+
+		return registry, nil
+	}
+
+	if store == nil {
+		logger.Warn("Runtime discovery is enabled but no workload source was supplied; DiscoveryService is not registered")
+
+		return nil, nil //nolint:nilnil
+	}
+
+	if err := runtimeserver.Register(grpcServer, store, runtimeserver.WithAcceptedSchemaURLs(cfg.OASFSchemaURLs)); err != nil {
+		return nil, fmt.Errorf("failed to register runtime discovery service: %w", err)
+	}
+
+	logger.Info("Runtime discovery service registered", "oasf_schema_urls", cfg.OASFSchemaURLs)
+
+	return nil, nil //nolint:nilnil
 }
 
 func (s Server) GRPCServer() *grpc.Server { return s.grpcServer }
@@ -494,6 +558,14 @@ func (s Server) Close(ctx context.Context) {
 	}
 
 	s.grpcServer.GracefulStop()
+
+	// Provider connections are closed after GracefulStop, for the same reason as the
+	// extractor below: an in-flight listing is still reading from them until it drains.
+	if s.runtimeRegistry != nil {
+		if err := s.runtimeRegistry.Close(); err != nil {
+			logger.Error("Failed to close discovery providers", "error", err)
+		}
+	}
 
 	// Release the OASF extractor (closes the remote gRPC connection, if any) after
 	// GracefulStop has drained in-flight requests — an in-flight call may still be

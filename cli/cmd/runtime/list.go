@@ -32,6 +32,7 @@ var listOpts struct {
 	ReachableFrom    string
 	Labels           []string
 	SchemaURLs       []string
+	Providers        []string
 }
 
 var listCmd = &cobra.Command{
@@ -90,6 +91,7 @@ func init() {
 	flags.StringArrayVar(&listOpts.LocatorProtocols, "locator-protocol", nil, "Locator protocol, e.g. slim, grpc, http, tcp (repeatable)")
 	flags.StringArrayVar(&listOpts.RuntimeTypes, "runtime", nil, "Runtime type: docker, kubernetes, process (repeatable)")
 	flags.StringVar(&listOpts.ReachableFrom, "reachable-from", "", "Only workloads reachable from the workload with this ID")
+	flags.StringArrayVar(&listOpts.Providers, "provider", nil, "Discovery provider to answer from (repeatable); nothing is returned by a server without it")
 	flags.StringArrayVar(&listOpts.Labels, "label", nil, "Label filter key=regex (repeatable)")
 	flags.StringArrayVar(&listOpts.SchemaURLs, "oasf-schema-url", []string{runtimev1.DefaultOASFSchemaURL},
 		"OASF schema server whose card extensions are read (repeatable); should match the server's")
@@ -108,9 +110,16 @@ func runList(cmd *cobra.Command) error {
 		return err
 	}
 
-	workloads, err := c.ListWorkloadsWithRequest(cmd.Context(), req)
+	workloads, degraded, err := c.ListWorkloadsWithRequestReport(cmd.Context(), req)
 	if err != nil {
 		return fmt.Errorf("failed to list workloads: %w", err)
+	}
+
+	// Warnings go to stderr, and before the listing, so that a list which is short
+	// because a provider is down does not read as a complete one, and so that raw
+	// and JSON output stay machine-readable on stdout.
+	for _, provider := range degraded {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: discovery provider did not answer, its workloads are missing: %s\n", provider)
 	}
 
 	// Filter again on the client: a server older than these filters ignores them and
@@ -128,13 +137,7 @@ func runList(cmd *cobra.Command) error {
 		filterOpts.ReachableFrom = from
 	}
 
-	matched := make([]*runtimev1.Workload, 0, len(workloads))
-
-	for _, w := range workloads {
-		if w.MatchesFilters(req, filterOpts) {
-			matched = append(matched, w)
-		}
-	}
+	matched := filterAgain(workloads, req, filterOpts)
 
 	switch presenter.GetOutputOptions(cmd).Format {
 	case presenter.FormatRaw:
@@ -163,6 +166,38 @@ func runList(cmd *cobra.Command) error {
 	printTable(cmd, summaries)
 
 	return nil
+}
+
+// filterAgain applies the request's filters on the client, for the reason given
+// at the call site.
+func filterAgain(workloads []*runtimev1.Workload, req *runtimev1.ListWorkloadsRequest, opts runtimev1.FilterOptions) []*runtimev1.Workload {
+	matched := make([]*runtimev1.Workload, 0, len(workloads))
+
+	for _, w := range workloads {
+		// --provider is answered by asking fewer providers, so the server has already
+		// applied it; it is checked again here for the same reason as the rest.
+		if matchesProvider(w.GetProvider()) && w.MatchesFilters(req, opts) {
+			matched = append(matched, w)
+		}
+	}
+
+	return matched
+}
+
+// matchesProvider reports whether a workload from the named provider was asked for.
+// No --provider asks for every provider.
+func matchesProvider(provider string) bool {
+	if len(listOpts.Providers) == 0 {
+		return true
+	}
+
+	for _, want := range listOpts.Providers {
+		if strings.EqualFold(want, provider) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // workloadsJSON renders each workload with protojson, so the output uses the API's
@@ -229,6 +264,7 @@ func buildRequest() (*runtimev1.ListWorkloadsRequest, error) {
 		Names:            listOpts.Names,
 		Authors:          listOpts.Authors,
 		SchemaVersions:   listOpts.SchemaVersions,
+		Providers:        listOpts.Providers,
 	}
 
 	if listOpts.ReachableFrom != "" {
@@ -242,6 +278,7 @@ func buildRequest() (*runtimev1.ListWorkloadsRequest, error) {
 // it, and what its agent says about itself.
 type summary struct {
 	ID           string
+	Provider     string
 	Runtime      string
 	Hostname     string
 	Locators     []string
@@ -262,6 +299,7 @@ func summarize(w *runtimev1.Workload, schemaURLs []string) summary {
 
 	out := summary{
 		ID:       w.GetId(),
+		Provider: w.GetProvider(),
 		Runtime:  w.GetRuntime(),
 		Hostname: w.GetHostname(),
 		Agent: agent{
@@ -318,6 +356,7 @@ func printTable(cmd *cobra.Command, listed []summary) {
 
 		presenter.Println(cmd, w.ID)
 
+		printField(cmd, "provider", w.Provider)
 		printField(cmd, "runtime", w.Runtime)
 		printField(cmd, "host", w.Hostname)
 

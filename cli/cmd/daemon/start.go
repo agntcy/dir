@@ -16,7 +16,6 @@ import (
 	discoveryConfig "github.com/agntcy/dir-runtime/discovery/config"
 	resolver "github.com/agntcy/dir-runtime/discovery/resolver/config"
 	runtimetypes "github.com/agntcy/dir-runtime/discovery/types"
-	runtimeserver "github.com/agntcy/dir-runtime/server"
 	runtimestore "github.com/agntcy/dir-runtime/store"
 	runtimestoretypes "github.com/agntcy/dir-runtime/store/types"
 	runtimev1 "github.com/agntcy/dir/api/runtime/v1"
@@ -94,23 +93,34 @@ func runStart(cmd *cobra.Command, _ []string) error {
 		cfg.Server.Store.OCI.LocalDir = ""
 	}
 
-	// Create API server
-	srv, err := server.New(ctx, &cfg.Server)
-	if err != nil {
-		return fmt.Errorf("failed to create server: %w", err)
-	}
-
 	// Create ephemeral runtime store
 	discoveryErrCh := make(chan error, 1)
 
-	if cfg.Runtime.Enabled {
+	var (
+		serverOpts   []server.ServerOption
+		runtimeStore runtimestoretypes.Store
+	)
+
+	// The store is created before the server, which registers DiscoveryService
+	// over it. Discovery itself starts after the server exists, so nothing writes
+	// workloads into a store that failed to be served.
+	// A daemon with providers configured federates over them instead of discovering
+	// workloads itself: the providers answer DiscoveryService, so anything local
+	// discovery wrote would be served to nobody. A node that wants both can list
+	// itself among its own providers.
+	if cfg.Runtime.Enabled && len(cfg.Runtime.Providers) > 0 {
+		logger.Info("Runtime discovery is federating over providers; local discovery is not started",
+			"providers", len(cfg.Runtime.Providers))
+	}
+
+	if cfg.Runtime.Enabled && len(cfg.Runtime.Providers) == 0 {
 		logger.Info("Runtime discovery enabled, starting services")
 
 		// dir-runtime's stores, adapters and resolvers log through the daemon's logger,
 		// so runtime discovery's output has the daemon's format and fields.
 		discovery.SetDefaultLogger(logger.With("runtime", "discovery"))
 
-		runtimeStore, err := runtimestore.New(cfg.Runtime.Store)
+		runtimeStore, err = runtimestore.New(cfg.Runtime.Store)
 		if err != nil {
 			return fmt.Errorf("failed to create runtime store: %w", err)
 		}
@@ -125,14 +135,22 @@ func runStart(cmd *cobra.Command, _ []string) error {
 
 		warnLegacyRuntimeWorkloads(ctx, cfg.Runtime, runtimeStore)
 
-		startRuntimeDiscovery(ctx, cfg.Runtime, cfg.Runtime.EffectiveResolver(cfg.Server.ListenAddress), runtimeStore, discoveryErrCh)
+		serverOpts = append(serverOpts, server.WithRuntimeStore(runtimeStore))
+	}
 
-		// Register runtime API with server
-		err = runtimeserver.Register(srv.GRPCServer(), runtimeStore,
-			runtimeserver.WithAcceptedSchemaURLs(cfg.Runtime.OASFSchemaURLs))
-		if err != nil {
-			return fmt.Errorf("failed to create runtime server: %w", err)
-		}
+	// The daemon is configured under runtime, not server.runtime: one section
+	// describes both discovering workloads and serving them. The server is given
+	// the part of it that serving takes.
+	cfg.Server.Runtime = cfg.Runtime.RuntimeConfig
+
+	// Create API server
+	srv, err := server.New(ctx, &cfg.Server, serverOpts...)
+	if err != nil {
+		return fmt.Errorf("failed to create server: %w", err)
+	}
+
+	if runtimeStore != nil {
+		startRuntimeDiscovery(ctx, cfg.Runtime, cfg.Runtime.EffectiveResolver(cfg.Server.ListenAddress), runtimeStore, discoveryErrCh)
 	}
 
 	// Start API server

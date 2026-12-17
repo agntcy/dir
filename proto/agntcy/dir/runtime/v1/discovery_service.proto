@@ -83,4 +83,14 @@ message ListWorkloadsRequest {
   // Optional OASF schema versions to filter workloads, e.g. "1.2.0" or "1.*".
   // A workload matches if the schema version of its skills and domains matches one of them.
   repeated string schema_versions = 9;
+
+  // Optional discovery providers to answer from, named as the server federating over
+  // providers has them configured, compared exactly (case-insensitive).
+  //
+  // Unlike every other filter here, this one is answered by asking fewer providers
+  // rather than by matching workloads: a federating server calls only the providers
+  // named, so a server whose providers none of these names match returns nothing, as
+  // does a server with no providers at all. It is not forwarded, and a provider never
+  // sees it.
+  repeated string providers = 10;
 }

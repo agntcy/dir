@@ -56,7 +56,11 @@ type DaemonConfig struct {
 // RuntimeConfig holds configuration for the runtime adapter and resolver used by
 // the discovery and runtime server services.
 type RuntimeConfig struct {
-	Enabled bool           `json:"enabled" mapstructure:"enabled"`
+	// RuntimeConfig is the part of this section the server needs to serve
+	// DiscoveryService. Squashed, so one runtime section still configures both
+	// discovering workloads and serving them.
+	serverconfig.RuntimeConfig `mapstructure:",squash"`
+
 	Adapter runtime.Config `json:"adapter" mapstructure:"adapter"`
 	// InstanceID scopes workload ownership when multiple daemons share a store.
 	// If unset for a shared store, a persistent ID is created in the data directory.
@@ -68,9 +72,6 @@ type RuntimeConfig struct {
 	AdapterTypes []string            `json:"adapter_types,omitempty" mapstructure:"adapter_types"`
 	Resolver     resolver.Config     `json:"resolver"                mapstructure:"resolver"`
 	Store        runtimestore.Config `json:"store"                   mapstructure:"store"`
-	// OASFSchemaURLs are the OASF schema servers whose A2A card extensions are read when
-	// listing workloads by agent. Defaults to runtimev1.DefaultOASFSchemaURL.
-	OASFSchemaURLs []string `json:"oasf_schema_urls,omitempty" mapstructure:"oasf_schema_urls"`
 }
 
 // EffectiveResolver returns the resolver configuration with the OASF resolver's
