@@ -12,24 +12,34 @@ import (
 	"github.com/agntcy/oasf-sdk/pkg/translator"
 )
 
+// aiCatalogModuleName is the module whose artifact the ai-catalog format
+// writes: catalogv1.AICatalogModuleName, not imported, as catalog/v1 imports
+// this package.
+const aiCatalogModuleName = "integration/ai_catalog"
+
 func init() {
-	RegisterFormatter(FormatMCP, &mcpServerFormatter{})
+	RegisterFormatter(FormatMCP, &storedFormatter{module: translator.MCPModuleName})
+	RegisterFormatter(FormatAICatalog, &storedFormatter{module: aiCatalogModuleName})
 }
 
-// mcpServerFormatter writes the MCP server definition (server.json) the
-// record's integration/mcp artifact stores, as stored.
-type mcpServerFormatter struct{}
+// storedFormatter writes the document the artifact of the record's module
+// stores, as stored: the MCP server definition (server.json) for mcp, the AI
+// Catalog for ai-catalog. Its bytes match the artifact's digest, and an AI
+// Catalog's publisher signature still verifies.
+type storedFormatter struct {
+	module string
+}
 
-func (f *mcpServerFormatter) Format(record *corev1.Record) ([]byte, error) {
-	payload, ok, err := storedPayload(record, translator.MCPModuleName)
+func (f *storedFormatter) Format(record *corev1.Record) ([]byte, error) {
+	payload, ok, err := storedPayload(record, f.module)
 	if !ok && err == nil {
-		err = fmt.Errorf("%w: the record has no %s artifact", ErrUnsupportedRecord, translator.MCPModuleName)
+		err = fmt.Errorf("%w: the record has no %s artifact", ErrUnsupportedRecord, f.module)
 	}
 
 	return payload, err
 }
 
-func (f *mcpServerFormatter) FileExtension() string {
+func (f *storedFormatter) FileExtension() string {
 	return ExtJSON
 }
 
