@@ -176,22 +176,18 @@ func (d *DB) catalogQuery(recordCfg *types.RecordFilters, cfg *types.CatalogFilt
 }
 
 // applyArtifactDigestFilter restricts the query to records with a module
-// artifact of one of digests, or an AI Catalog that lists one.
+// artifact of one of digests.
 func applyArtifactDigestFilter(query *gorm.DB, digests []string) *gorm.DB {
 	if len(digests) == 0 {
 		return query
 	}
 
-	return query.Where(`(
+	return query.Where(`
 EXISTS (
 	SELECT 1 FROM modules digest_modules
 	WHERE digest_modules.record_cid = records.record_cid
 	AND digest_modules.artifact_digest IN ?
-) OR EXISTS (
-	SELECT 1 FROM entry_digests
-	WHERE entry_digests.record_cid = records.record_cid
-	AND entry_digests.digest IN ?
-))`, digests, digests)
+)`, digests)
 }
 
 func applyKnownCatalogModuleFilter(query *gorm.DB) *gorm.DB {
