@@ -96,7 +96,6 @@ The filter of `/v1/catalog` and `/v1/agents` takes `field=value` clauses joined 
 
 | Field | Matches |
 |-------|---------|
-| `identifier` | The record a Directory entry identifier names |
 | `digest` | Records with a module artifact of that digest. An imported AI Catalog is found by its own digest; the entries it lists are not searched |
 | `type` | Entry types, for example `application/mcp-server+json` |
 | `displayName`, `publisherId`, `createdAfter`, `updatedAfter`, `verified`, `trusted`, `safe`, `tags` | As before |
