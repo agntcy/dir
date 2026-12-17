@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"strings"
 	"testing"
 	"time"
 
@@ -370,14 +371,6 @@ func TestRecordToCatalog_AICatalogModule(t *testing.T) {
 			name:    "module data without an artifact",
 			wantErr: true,
 		},
-		{
-			name: "urls without a document",
-			artifact: &oasftypesv1.Descriptor{
-				MediaType: CatalogMediaType,
-				Urls:      []string{catalogURL},
-			},
-			wantErr: true,
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -421,6 +414,92 @@ func TestRecordToCatalog_AICatalogModule(t *testing.T) {
 			assert.Equal(t, "1.0", fields["specVersion"].GetStringValue())
 			_, hasModuleField := fields["spec_version"]
 			assert.False(t, hasModuleField)
+		})
+	}
+}
+
+// From OASF 1.2.0 a module's payload is only in its artifact: embedded, it is
+// the entry data; only linked, its url is the entry url, under the artifact's
+// media type and digest.
+func TestRecordToCatalog_ArtifactIsThePayload(t *testing.T) {
+	t.Parallel()
+
+	card := map[string]any{"name": "Supplier", "version": "0.1.0", "url": "https://agents.example.com/a2a"}
+	cardBytes, err := json.Marshal(card)
+	require.NoError(t, err)
+
+	remotes := []any{map[string]any{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}}
+	serverBytes, err := json.Marshal(map[string]any{
+		"name": "io.example/server", "version": "1.2.0", "remotes": remotes,
+		"packages": []any{map[string]any{"registryType": "npm", "identifier": "@example/server"}},
+	})
+	require.NoError(t, err)
+
+	digest := "sha256:" + strings.Repeat("ab", 32)
+
+	for name, tc := range map[string]struct {
+		module   string
+		data     map[string]any
+		artifact *oasftypesv1.Descriptor
+		wantType string
+		wantData map[string]any
+		wantURL  string
+	}{
+		"embedded A2A card": {
+			module:   A2AModuleName,
+			data:     map[string]any{"card_schema_version": "v1.0.0", "url": "https://agents.example.com/a2a"},
+			artifact: &oasftypesv1.Descriptor{MediaType: ProtocolA2ACardJsonMediaType, Digest: digest, Data: cardBytes},
+			wantType: ProtocolA2ACardJsonMediaType,
+			wantData: card,
+		},
+		"embedded MCP server.json": {
+			module:   MCPModuleName,
+			data:     map[string]any{"name": "io.example/server", "connections": remotes},
+			artifact: &oasftypesv1.Descriptor{MediaType: "application/mcp-server+json", Digest: digest, Data: serverBytes},
+			wantType: ProtocolMCPCardJsonMediaType,
+			wantData: map[string]any{"$schema": MCPServerCardSchema, "name": "io.example/server", "version": "1.2.0", "remotes": remotes},
+		},
+		"linked MCP server.json": {
+			module:   MCPModuleName,
+			data:     map[string]any{"name": "io.example/server", "connections": remotes},
+			artifact: &oasftypesv1.Descriptor{MediaType: "application/mcp-server+json", Digest: digest, Size: 10, Urls: []string{"https://example.com/server.json"}},
+			wantType: "application/mcp-server+json",
+			wantURL:  "https://example.com/server.json",
+		},
+		"linked AI Catalog": {
+			module:   AICatalogModuleName,
+			data:     map[string]any{"spec_version": "1.0"},
+			artifact: &oasftypesv1.Descriptor{MediaType: CatalogMediaType, Digest: digest, Size: 10, Urls: []string{"https://example.com/.well-known/ai-catalog.json"}},
+			wantType: CatalogMediaType,
+			wantURL:  "https://example.com/.well-known/ai-catalog.json",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			record := corev1.New(&oasftypesv1.Record{
+				SchemaVersion: "1.2.0",
+				Name:          "example",
+				Version:       "1.0.0",
+				Modules:       []*oasftypesv1.Module{{Name: tc.module, Data: toStruct(t, tc.data), Artifact: tc.artifact}},
+			})
+			adapter, err := record.Decode()
+			require.NoError(t, err)
+
+			entry, err := RecordToCatalog(adapter)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantType, entry.GetType())
+
+			if tc.wantURL != "" {
+				assert.Equal(t, tc.wantURL, entry.GetUrl())
+				assert.Equal(t, digest, entry.GetDigest())
+				assert.Nil(t, entry.GetData())
+
+				return
+			}
+
+			assert.Equal(t, tc.wantData, entry.GetData().GetStructValue().AsMap())
 		})
 	}
 }

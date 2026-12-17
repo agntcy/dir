@@ -240,6 +240,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 			UpdatedAt:      new(record.GetCreatedAt()),
 			Type:           entry.GetType(),
 			Artifact:       entry.GetArtifact(),
+			Digest:         entry.Digest,
 			Tags:           append(catalogTags(record), entry.GetTags()...),
 			TrustManifests: trustManifests,
 		}
@@ -275,6 +276,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 			DisplayName: fmt.Sprintf("%s - %s", recordName, projection.Label),
 			Type:        entry.GetType(),
 			Artifact:    entry.GetArtifact(),
+			Digest:      entry.Digest,
 			Tags:        entry.GetTags(),
 		}
 
@@ -325,10 +327,10 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 
 // moduleToCatalogEntry builds a leaf catalog entry for a single module.
 //
-// A catalog entry requires exactly one of `url` or `data`. Integration modules
-// carry their structured data inline. An AI Catalog module carries the catalog
-// document on the OASF artifact, and embedded json or data becomes the entry
-// data. artifact.urls is a mirror of that document and is not projected.
+// A catalog entry requires exactly one of `url` or `data`. A module's
+// artifact is its payload: embedded, it becomes the entry data; only linked,
+// its first url becomes the entry url, under the artifact's media type and
+// digest.
 func moduleToCatalogEntry(module coretypes.Module) *CatalogEntry {
 	proj, known := catalogModules[module.GetName()]
 	if !known {
@@ -340,71 +342,99 @@ func moduleToCatalogEntry(module coretypes.Module) *CatalogEntry {
 		return nil
 	}
 
-	return &CatalogEntry{
+	entry := &CatalogEntry{
 		Type:     getModuleMediaType(module, proj),
 		Artifact: artifact,
 		Tags:     getAnnotationTags(module.GetAnnotations()),
 	}
-}
 
-// moduleCatalogArtifact returns the entry payload. An AI Catalog document is
-// the embedded module artifact: json, or data when json is absent. A descriptor
-// that only has urls does not project, because the schema requires the
-// document itself. An A2A entry is the Agent Card the module holds under
-// card_data, and an MCP entry is the Server Card made from the server.json it
-// holds under mcp_data. Other modules keep projecting module data.
-func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bool) {
-	if module.GetName() != AICatalogModuleName {
-		document := module.GetData()
-
-		switch module.GetName() {
-		case A2AModuleName:
-			if card, ok := document["card_data"].(map[string]any); ok {
-				document = card
-			}
-		case MCPModuleName:
-			if card, ok := mcpServerCard(document); ok {
-				document = card
-			}
+	if _, linked := artifact.(*CatalogEntry_Url); linked {
+		if mediaType := module.GetArtifact().MediaType; mediaType != "" {
+			entry.Type = mediaType
 		}
 
-		data, err := structpb.NewStruct(document)
-		if err != nil {
-			return nil, false
+		if digest := module.GetArtifact().Digest; digest != "" {
+			entry.Digest = &digest
 		}
-
-		return &CatalogEntry_Data{Data: structpb.NewStructValue(data)}, true
 	}
 
+	return entry
+}
+
+// moduleCatalogArtifact returns the entry payload. A module with an artifact
+// projects it: the embedded document (json, or data that holds a JSON object),
+// or its first url when the artifact only links it. An MCP entry is the Server
+// Card made from the server.json. An Agent Skills module, and a module of an
+// older record without an artifact, project their module data instead: the
+// Agent Card under card_data, the Server Card from the server.json under
+// mcp_data, and module data otherwise.
+func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bool) {
 	artifact := module.GetArtifact()
-	if artifact == nil {
+	if artifact == nil || module.GetName() == AgentSkillsModuleName {
+		return moduleDataArtifact(module)
+	}
+
+	document, embedded := artifactDocument(artifact)
+
+	switch {
+	case !embedded && len(artifact.Data) == 0 && len(artifact.URLs) > 0:
+		return &CatalogEntry_Url{Url: artifact.URLs[0]}, true
+	case !embedded:
+		return nil, false
+	case module.GetName() == MCPModuleName:
+		if card, ok := mcpServerCard(document); ok {
+			document = card
+		}
+	}
+
+	return structArtifact(document)
+}
+
+// artifactDocument returns the JSON object an artifact embeds: its json, or
+// its data when that holds one.
+func artifactDocument(artifact *coretypes.ModuleArtifact) (map[string]any, bool) {
+	if artifact.JSON != nil {
+		return artifact.JSON, true
+	}
+
+	var document map[string]any
+	if len(artifact.Data) == 0 || json.Unmarshal(artifact.Data, &document) != nil || document == nil {
 		return nil, false
 	}
 
-	if artifact.JSON != nil {
-		data, err := structpb.NewStruct(artifact.JSON)
-		if err != nil {
-			return nil, false
-		}
+	return document, true
+}
 
-		return &CatalogEntry_Data{Data: structpb.NewStructValue(data)}, true
+// moduleDataArtifact projects module data, for a module without an artifact.
+// An AI Catalog module has nothing to project without one.
+func moduleDataArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bool) {
+	document := module.GetData()
+	if document == nil || module.GetName() == AICatalogModuleName {
+		return nil, false
 	}
 
-	if len(artifact.Data) > 0 {
-		var document map[string]any
-		if err := json.Unmarshal(artifact.Data, &document); err != nil {
-			return nil, false
+	switch module.GetName() {
+	case A2AModuleName:
+		if card, ok := document["card_data"].(map[string]any); ok {
+			document = card
 		}
-
-		data, err := structpb.NewStruct(document)
-		if err != nil {
-			return nil, false
+	case MCPModuleName:
+		server, _ := document["mcp_data"].(map[string]any)
+		if card, ok := mcpServerCard(server); ok {
+			document = card
 		}
-
-		return &CatalogEntry_Data{Data: structpb.NewStructValue(data)}, true
 	}
 
-	return nil, false
+	return structArtifact(document)
+}
+
+func structArtifact(document map[string]any) (isCatalogEntry_Artifact, bool) {
+	data, err := structpb.NewStruct(document)
+	if err != nil {
+		return nil, false
+	}
+
+	return &CatalogEntry_Data{Data: structpb.NewStructValue(data)}, true
 }
 
 // serverCardMembers are the members an MCP Server Card shares with the MCP
@@ -413,16 +443,15 @@ var serverCardMembers = []string{
 	"name", "title", "description", "version", "websiteUrl", "icons", "repository", "remotes", "_meta",
 }
 
-// mcpServerCard returns the MCP Server Card for the server.json an
-// integration/mcp module holds: under mcp_data.server, as OASF defines it, or
-// directly under mcp_data, as the records in the public catalog do. The card is
+// mcpServerCard returns the MCP Server Card for a server.json: the module's
+// artifact, or what an older record holds under mcp_data, either directly or
+// under mcp_data.server, as OASF 1.0 defines it. The card is
 // the members it shares with server.json, with the card's $schema. Packages are
 // left out, because a card describes how to reach the server remotely, so a
 // server without remotes gets a card that names it but has nothing to connect
 // to. It reports false when there is no server.json with a name, so the module
 // data is projected instead of an empty card.
-func mcpServerCard(module map[string]any) (map[string]any, bool) {
-	server, _ := module["mcp_data"].(map[string]any)
+func mcpServerCard(server map[string]any) (map[string]any, bool) {
 	if nested, ok := server["server"].(map[string]any); ok {
 		server = nested
 	}
@@ -470,13 +499,7 @@ func knownCatalogModules(rd coretypes.Record) []recordModule {
 			continue
 		}
 
-		// An AI Catalog module is projectable from its artifact. Other modules
-		// are projectable from their structured data.
-		if module.GetName() == AICatalogModuleName {
-			if _, ok := moduleCatalogArtifact(module); !ok {
-				continue
-			}
-		} else if module.GetData() == nil {
+		if _, ok := moduleCatalogArtifact(module); !ok {
 			continue
 		}
 
