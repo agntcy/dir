@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Server**: SQLite enables foreign keys on every pooled connection, not only the first. On the others, deleting a record did not cascade to its modules, skills and locators, and a record pushed again after a delete listed each module twice (#2641)
-- **Gateway UI**: the detail view reads the CID from `urn:air:<host>:org.agntcy/ref/<cid>[:<kind>]` identifiers, shows the document an entry links by `url` with its `digest` (only the link and digest when it cannot be fetched), lists the entries of a linked nested catalog, and downloads an entry from its `url`, else from its record's export, skill bundles as `agent-skill` (#PR)
+- **Gateway UI**: the detail view reads the CID from `urn:air:<host>:org.agntcy/ref/<cid>[:<kind>]` identifiers, shows the document an entry links by `url` with its `digest` (only the link and digest when it cannot be fetched), lists the entries of a linked nested catalog, and downloads an entry from its `url`, else from its record's export, skill bundles as `agent-skill` (#2655)
 
 ## [v1.9.2] - 2026-11-25
 
