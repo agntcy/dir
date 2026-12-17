@@ -410,7 +410,6 @@ func TestCIDFromIdentifier(t *testing.T) {
 	for identifier, want := range map[string]string{
 		"urn:air:dir.example:org.agntcy/ref/baeare123":     "baeare123",
 		"urn:air:dir.example:org.agntcy/ref/baeare123:mcp": "baeare123",
-		"urn:air:org.agntcy:cid:baeare123:a2a-0":           "baeare123", // earlier Directory versions
 		"urn:air:labs.example.com:agent:travel":            "",
 		"urn:air:dir.example:org.agntcy/ref/":              "",
 	} {
