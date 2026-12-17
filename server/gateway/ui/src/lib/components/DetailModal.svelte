@@ -181,11 +181,13 @@
 								<td class="py-2 pr-3 text-sm text-ink-medium">{version}</td>
 								<td class="py-2 pr-3"><MediaTypeBadge type={aicard.type} /></td>
 								<td class="py-2 text-right">
-									<a href={entryDownloadHref(aicard)} download={filename} target="_blank" rel="noopener noreferrer"
-										class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-brand-600 bg-brand-200 rounded hover:bg-brand-300 transition">
-										<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-										{exp.label}
-									</a>
+									{#if entryDownloadHref(aicard)}
+										<a href={entryDownloadHref(aicard)} download={filename} target="_blank" rel="noopener noreferrer"
+											class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-brand-600 bg-brand-200 rounded hover:bg-brand-300 transition">
+											<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+											{exp.label}
+										</a>
+									{/if}
 								</td>
 							</tr>
 						</tbody>

@@ -80,11 +80,6 @@ export function formatDownloads(n: number): string {
 	return n.toString();
 }
 
-/** The record CID in urn:air:<publisher>:org.agntcy/ref/<cid>[:<kind>], or '' for any other identifier. */
-export function extractCid(identifier: string): string {
-	return /^urn:air:[^:]+:org\.agntcy\/ref\/([^:]+)/.exec(identifier || '')?.[1] ?? '';
-}
-
 export function exportFormatForType(type: string): ExportFormat {
 	if (type.includes('a2a')) return { format: 'a2a', label: 'Download', ext: 'json' };
 	if (type.includes('mcp'))
@@ -96,11 +91,9 @@ export function exportFormatForType(type: string): ExportFormat {
 	return { format: 'oasf', label: 'Download', ext: 'json' };
 }
 
-/** The document an entry links, else its record's export in the entry's format; '' when it names no record here. */
-export function entryDownloadHref(entry: { identifier?: string; type?: string; url?: string }): string {
-	if (entry.url) return entry.url;
-	const cid = extractCid(entry.identifier || '');
-	return cid ? `/v1/agents/${encodeURIComponent(cid)}/export?format=${exportFormatForType(entry.type || '').format}` : '';
+/** The document an entry links, or '' when it embeds its data instead. */
+export function entryDownloadHref(entry: { url?: string }): string {
+	return entry.url || '';
 }
 
 /** A fetched entry document as shown: pretty-printed when it is JSON, with the entries it lists. */
