@@ -21,30 +21,49 @@ func init() {
 type mcpServerFormatter struct{}
 
 func (f *mcpServerFormatter) Format(record *corev1.Record) ([]byte, error) {
+	payload, ok, err := storedPayload(record, translator.MCPModuleName)
+	if !ok && err == nil {
+		err = fmt.Errorf("%w: the record has no %s artifact", ErrUnsupportedRecord, translator.MCPModuleName)
+	}
+
+	return payload, err
+}
+
+func (f *mcpServerFormatter) FileExtension() string {
+	return ExtJSON
+}
+
+// storedPayload returns the payload the artifact of the record's module named
+// moduleName embeds, as stored: its data, or its json. ok is false when the
+// module has no artifact, as in records from before OASF 1.2.0. A payload that
+// is only linked fails with descriptor.ErrNotEmbedded. Every error wraps
+// ErrUnsupportedRecord.
+func storedPayload(record *corev1.Record, moduleName string) ([]byte, bool, error) {
 	decoded, err := record.Decode()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnsupportedRecord, err)
+		return nil, false, fmt.Errorf("%w: %w", ErrUnsupportedRecord, err)
 	}
 
 	for _, module := range decoded.GetModules() {
 		a := module.GetArtifact()
-		if module.GetName() != translator.MCPModuleName || a == nil {
+		if module.GetName() != moduleName || a == nil {
 			continue
 		}
 
 		switch {
 		case len(a.Data) > 0:
-			return a.Data, nil
+			return a.Data, true, nil
 		case a.JSON != nil:
-			return json.Marshal(a.JSON) //nolint:wrapcheck // a decoded JSON object always marshals
+			payload, err := json.Marshal(a.JSON)
+			if err != nil {
+				return nil, true, fmt.Errorf("%w: %s artifact json: %w", ErrUnsupportedRecord, moduleName, err)
+			}
+
+			return payload, true, nil
 		case len(a.URLs) > 0:
-			return nil, fmt.Errorf("%w: %s artifact: %w", ErrUnsupportedRecord, translator.MCPModuleName, descriptor.ErrNotEmbedded)
+			return nil, true, fmt.Errorf("%w: %s artifact: %w", ErrUnsupportedRecord, moduleName, descriptor.ErrNotEmbedded)
 		}
 	}
 
-	return nil, fmt.Errorf("%w: the record has no %s artifact", ErrUnsupportedRecord, translator.MCPModuleName)
-}
-
-func (f *mcpServerFormatter) FileExtension() string {
-	return ExtJSON
+	return nil, false, nil
 }

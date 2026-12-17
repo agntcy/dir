@@ -656,3 +656,31 @@ func TestContentTypeForExtension(t *testing.T) {
 	assert.Equal(t, "application/gzip", exportfmt.ContentTypeForExtension(".gzip"))
 	assert.Equal(t, "application/octet-stream", exportfmt.ContentTypeForExtension(".bin"))
 }
+
+func TestA2AFormatter_WritesTheStoredCard(t *testing.T) {
+	f, err := exportfmt.GetFormatter("a2a")
+	require.NoError(t, err)
+
+	stored := []byte("{ \"name\": \"Echo Agent\",\n  \"url\": \"https://echo.example/a2a\" }\n")
+
+	data, err := structpb.NewStruct(map[string]any{
+		"schema_version": "1.2.0",
+		"name":           "echo",
+		"version":        "1.0.0",
+		"modules": []any{map[string]any{
+			"name": "integration/a2a",
+			"data": map[string]any{"url": "https://echo.example/a2a"},
+			"artifact": map[string]any{
+				"media_type": "application/a2a-agent-card+json",
+				"digest":     "sha256:00",
+				"data":       base64.StdEncoding.EncodeToString(stored),
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	output, err := f.Format(&corev1.Record{Data: data})
+	require.NoError(t, err)
+	// Byte for byte, so the bytes match the artifact's digest.
+	assert.True(t, bytes.Equal(stored, output), "got %s", output)
+}
