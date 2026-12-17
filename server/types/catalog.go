@@ -11,7 +11,7 @@ type CatalogFilters struct {
 	TagFilters       []TagFilter
 
 	// ArtifactDigests matches records with a module artifact of one of these
-	// digests, or an AI Catalog that lists one.
+	// digests.
 	ArtifactDigests []string
 
 	// TrustContributor is not a filter: it names this Directory as the
