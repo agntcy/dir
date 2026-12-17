@@ -92,8 +92,8 @@ daemon). Server selection order: `--context <name>` flag →
 
 `dirctl` ships for **Linux**, **macOS** and **Windows** (amd64 + arm64; the
 Windows binary is `dirctl.exe`). Homebrew covers macOS/Linux only; on Windows
-use `install.ps1` or GitHub Releases (see setup reference). `dirctl` behaves identically everywhere — only the wrapping shell
-syntax and paths differ.
+use `install.ps1` or GitHub Releases (see setup reference). `dirctl` behaves
+identically everywhere — only the wrapping shell syntax and paths differ.
 
 **Emit commands for the shell the host actually runs — never assume bash.**
 Code blocks in this skill are written for POSIX shells (bash/zsh) and run
