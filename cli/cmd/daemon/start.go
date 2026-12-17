@@ -181,7 +181,7 @@ func runStart(cmd *cobra.Command, _ []string) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
-	return waitForShutdown(ctx, sigCh, discoveryErrCh, zotCtx.Done())
+	return waitForShutdown(ctx, sigCh, discoveryErrCh, zotCtx)
 }
 
 func warnLegacyRuntimeWorkloads(ctx context.Context, cfg RuntimeConfig, store runtimestoretypes.Store) {
@@ -217,9 +217,10 @@ func countLegacyWorkloads(workloads []*runtimev1.Workload, adapterType string) i
 }
 
 // waitForShutdown blocks until the daemon should stop. Runtime discovery failing for
-// every adapter is returned as an error, so `dirctl daemon start` exits nonzero and a
-// service manager can restart it; the other reasons are a normal shutdown.
-func waitForShutdown(ctx context.Context, sigCh <-chan os.Signal, discoveryErrCh <-chan error, zotDone <-chan struct{}) error {
+// every adapter and the embedded zot controller failing are returned as errors, so
+// `dirctl daemon start` exits nonzero and a service manager can restart it; the other
+// reasons are a normal shutdown.
+func waitForShutdown(ctx context.Context, sigCh <-chan os.Signal, discoveryErrCh <-chan error, zotCtx context.Context) error {
 	select {
 	case sig := <-sigCh:
 		logger.Info("Received signal, shutting down", "signal", sig)
@@ -227,7 +228,13 @@ func waitForShutdown(ctx context.Context, sigCh <-chan os.Signal, discoveryErrCh
 		logger.Error("Runtime discovery service error", "error", err)
 
 		return err
-	case <-zotDone:
+	case <-zotCtx.Done():
+		if cause := context.Cause(zotCtx); cause != nil && !errors.Is(cause, context.Canceled) {
+			logger.Error("zot controller error", "error", cause)
+
+			return fmt.Errorf("zot controller failed: %w", cause)
+		}
+
 		logger.Info("zot context cancelled, shutting down")
 	case <-ctx.Done():
 		logger.Info("Context cancelled, shutting down")
