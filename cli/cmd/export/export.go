@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/api/exportfmt"
 	"github.com/agntcy/dir/cli/cmd/search"
@@ -29,6 +30,7 @@ var formatModule = map[string]string{
 	exportfmt.FormatSkill:            translator.AgentSkillsModuleName,
 	exportfmt.FormatA2A:              translator.A2AModuleName,
 	exportfmt.FormatMCP:              translator.MCPModuleName,
+	exportfmt.FormatAICatalog:        catalogv1.AICatalogModuleName,
 	exportfmt.FormatMCPGHCopiot:      translator.MCPModuleName,
 	exportfmt.FormatMCPClaudeCode:    translator.MCPModuleName,
 	exportfmt.FormatMCPCursor:        translator.MCPModuleName,
@@ -45,6 +47,7 @@ The --format flag selects the output format (required):
   agent-skill    The stored skill: its SKILL.md, or its skill bundle archive (.gzip) for multi-file skills
   a2a            A2A AgentCard JSON for Agent-to-Agent protocol interop
   mcp            The stored MCP server definition (server.json), as stored
+  ai-catalog     The stored AI Catalog document, as stored
   mcp-ghcopilot  GitHub Copilot MCP configuration JSON
   mcp-claudecode Claude Code MCP configuration JSON (.mcp.json "mcpServers" shape)
   mcp-cursor     Cursor IDE MCP configuration JSON (.cursor/mcp.json "mcpServers" shape)
@@ -97,7 +100,7 @@ Batch export from search results:
 func validateExportFormat(format string) error {
 	switch format {
 	case "":
-		return errors.New("--format is required (agent-skill, a2a, mcp, mcp-ghcopilot, mcp-claudecode, or mcp-cursor); for raw OASF records use `dirctl pull`")
+		return errors.New("--format is required (agent-skill, a2a, mcp, ai-catalog, mcp-ghcopilot, mcp-claudecode, or mcp-cursor); for raw OASF records use `dirctl pull`")
 	case exportfmt.FormatOASF:
 		return errors.New("raw OASF export has moved to `dirctl pull` (it supports --output-file, --output-dir, and search filters); `dirctl export` no longer supports --format=oasf")
 	default:
