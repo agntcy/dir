@@ -19,6 +19,10 @@ const (
 	// orphan sweeps. A sweep lists every row of the index, so it does not run
 	// on every indexer run.
 	DefaultOrphanSweepInterval = 1 * time.Hour
+
+	// DefaultHTTPSOnly is whether the module artifact URLs of a record the
+	// indexer indexes must be https, by default.
+	DefaultHTTPSOnly = false
 )
 
 // Config holds the configuration for the indexer reconciliation task.
@@ -32,6 +36,11 @@ type Config struct {
 	// OrphanSweep removes the index rows of records the registry no longer
 	// holds.
 	OrphanSweep OrphanSweepConfig `json:"orphan_sweep" mapstructure:"orphan_sweep"`
+
+	// HTTPSOnly accepts only https URLs in module artifacts, as the server's
+	// ingest.https_only does on push. By default http and https are both
+	// accepted. A record with another URL is not indexed.
+	HTTPSOnly bool `json:"https_only,omitempty" mapstructure:"https_only"`
 }
 
 // OrphanSweepConfig holds the configuration for the indexer's orphan sweep.

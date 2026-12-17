@@ -4,6 +4,8 @@
 package gorm
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -163,10 +165,11 @@ func (d *DB) AddRecord(record coretypes.Record) error {
 
 	err := d.gormDB.Where("record_cid = ?", cid).First(&existingRecord).Error
 	if err == nil {
-		// Record exists, skip insert
+		// Record exists: skip the insert, but bring the artifacts of its modules
+		// up to date, which backfills rows indexed before every module kept one.
 		logger.Debug("Record already exists in search database, skipping insert", "record_cid", existingRecord.RecordCID, "cid", cid)
 
-		return nil
+		return d.backfillModuleArtifacts(cid, record.GetModules())
 	}
 
 	// If error is not "record not found", return the error
@@ -759,4 +762,36 @@ func (d *DB) confirmRecordExists(tx *gorm.DB, recordCID string) error {
 	}
 
 	return nil
+}
+
+// backfillModuleArtifacts stores the artifact and artifact digest of an
+// indexed record's modules where they differ from convertModules', matching
+// the rows by creation order and name.
+func (d *DB) backfillModuleArtifacts(cid string, modules []coretypes.Module) error {
+	var rows []Module
+	if err := d.gormDB.Where("record_cid = ?", cid).Order("id").Find(&rows).Error; err != nil {
+		return fmt.Errorf("failed to read indexed modules: %w", err)
+	}
+
+	for i, want := range convertModules(modules, cid) {
+		if i >= len(rows) || rows[i].Name != want.Name ||
+			rows[i].ArtifactDigest == want.ArtifactDigest && sameArtifact(rows[i].Artifact, want.Artifact) {
+			continue
+		}
+
+		rows[i].Artifact, rows[i].ArtifactDigest = want.Artifact, want.ArtifactDigest
+		if err := d.gormDB.Model(&rows[i]).Select("artifact", "artifact_digest").Updates(&rows[i]).Error; err != nil {
+			return fmt.Errorf("failed to backfill module artifact: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// sameArtifact reports whether a and b are stored as the same value.
+func sameArtifact(a, b *coretypes.ModuleArtifact) bool {
+	storedA, errA := json.Marshal(a)
+	storedB, errB := json.Marshal(b)
+
+	return errA == nil && errB == nil && bytes.Equal(storedA, storedB)
 }

@@ -6,7 +6,6 @@ package gorm
 import (
 	"time"
 
-	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	coretypes "github.com/agntcy/dir/api/core/types"
 )
 
@@ -22,6 +21,10 @@ type Module struct {
 	// (e.g. application/agent-skills+gzip).
 	ArtifactMediaType string `gorm:"column:artifact_media_type;index"`
 
+	// ArtifactDigest is the digest of the module's artifact (algorithm:hex),
+	// so records can be found by the payload they carry or link.
+	ArtifactDigest string `gorm:"column:artifact_digest;index"`
+
 	// Data is the module's structured payload (e.g. the A2A agent card or
 	// MCP server definition).
 	//
@@ -29,8 +32,8 @@ type Module struct {
 	// separate artifact in the future and will need to be retrieved differently.
 	Data map[string]any `gorm:"column:data;serializer:json"`
 
-	// Artifact is the AI Catalog document (urls, json, or data). Only an
-	// integration/ai_catalog module stores it; other modules leave it empty.
+	// Artifact is the module's artifact descriptor, linked (urls), embedded
+	// (json or data) or both. Every module that has one stores it.
 	Artifact *coretypes.ModuleArtifact `gorm:"column:artifact;serializer:json"`
 }
 
@@ -63,20 +66,25 @@ func (module *Module) GetArtifact() *coretypes.ModuleArtifact {
 func convertModules(modules []coretypes.Module, recordCID string) []Module {
 	result := make([]Module, len(modules))
 	for i, module := range modules {
-		var artifact *coretypes.ModuleArtifact
-		if module.GetName() == catalogv1.AICatalogModuleName {
-			artifact = module.GetArtifact()
-		}
-
 		result[i] = Module{
 			RecordCID:         recordCID,
 			Name:              module.GetName(),
 			ModuleID:          module.GetID(),
 			Data:              module.GetData(),
 			ArtifactMediaType: module.GetArtifactMediaType(),
-			Artifact:          artifact,
+			ArtifactDigest:    artifactDigest(module.GetArtifact()),
+			Artifact:          module.GetArtifact(),
 		}
 	}
 
 	return result
+}
+
+// artifactDigest is the digest of artifact, or "" when the module has none.
+func artifactDigest(artifact *coretypes.ModuleArtifact) string {
+	if artifact == nil {
+		return ""
+	}
+
+	return artifact.Digest
 }

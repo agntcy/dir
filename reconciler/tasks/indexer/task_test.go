@@ -6,12 +6,15 @@ package indexer
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	typesv1alpha1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1alpha1"
 	coretypes "github.com/agntcy/dir/api/core/types"
 	corev1 "github.com/agntcy/dir/api/core/v1"
+	"github.com/agntcy/dir/server/ingest"
 	"github.com/agntcy/dir/server/policy"
 	policyconfig "github.com/agntcy/dir/server/policy/config"
 	ociconfig "github.com/agntcy/dir/server/store/oci/config"
@@ -210,6 +213,87 @@ func TestRun_SaysNothingWhenNothingWasIndexed(t *testing.T) {
 
 		assert.NotPanics(t, func() { _ = task.Run(t.Context()) })
 	})
+}
+
+// --- artifacts ---
+
+// recordStore serves the records it holds by CID.
+type recordStore struct {
+	types.StoreAPI
+
+	records map[string]*corev1.Record
+}
+
+func (s *recordStore) Pull(_ context.Context, ref *corev1.RecordRef) (*corev1.Record, error) {
+	return s.records[ref.GetCid()], nil
+}
+
+// skillRecord is a record whose skill is linked at url.
+func skillRecord(name, url string) *corev1.Record {
+	return corev1.New(&typesv1.Record{
+		Name:          name,
+		Version:       "1.0.0",
+		SchemaVersion: "1.0.0",
+		Modules: []*typesv1.Module{{
+			Name: "core/language_model/agentskills",
+			Artifact: &typesv1.Descriptor{
+				MediaType: "application/agent-skills+md",
+				Digest:    "sha256:" + strings.Repeat("a", 64),
+				Size:      8,
+				Urls:      []string{url},
+			},
+		}},
+	})
+}
+
+// A record that arrives through registry sync bypasses ingest, so the indexer
+// checks its artifacts as a push would: it skips a record with an invalid one
+// and goes on indexing the rest. http and https URLs are both accepted unless
+// the indexer is configured for https only.
+func TestRun_SkipsARecordWithAnInvalidArtifact(t *testing.T) {
+	t.Parallel()
+
+	secure := skillRecord("secure", "https://example.com/SKILL.md")
+	plain := skillRecord("plain", "http://example.com/SKILL.md")
+	invalid := skillRecord("invalid", "ftp://example.com/SKILL.md")
+	records := []*corev1.Record{secure, plain, invalid}
+
+	for _, tc := range []struct {
+		name      string
+		httpsOnly bool
+		wantAdded int
+		rejected  []*corev1.Record
+	}{
+		{name: "http and https", wantAdded: 2, rejected: []*corev1.Record{invalid}},
+		{name: "https only", httpsOnly: true, wantAdded: 1, rejected: []*corev1.Record{plain, invalid}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &recordStore{records: map[string]*corev1.Record{}}
+			tags := make([]string, 0, len(records))
+
+			for _, record := range records {
+				store.records[record.GetCid()] = record
+				tags = append(tags, record.GetCid())
+			}
+
+			db := &searchDB{}
+
+			task, err := NewTask(Config{Enabled: true, HTTPSOnly: tc.httpsOnly}, ociconfig.Config{}, store,
+				&registryOf{tags: tags}, db, nil)
+			require.NoError(t, err)
+
+			require.NoError(t, task.Run(t.Context()))
+			assert.Equal(t, tc.wantAdded, db.added, "only the records with a valid artifact are indexed")
+
+			for _, record := range tc.rejected {
+				err = task.indexRecord(t.Context(), record.GetCid())
+				require.ErrorIs(t, err, errInvalidArtifact)
+				require.ErrorIs(t, err, ingest.ErrInvalidArtifactURL)
+			}
+		})
+	}
 }
 
 // --- indexed_at ---

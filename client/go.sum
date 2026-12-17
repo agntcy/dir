@@ -70,8 +70,8 @@ github.com/ProtonMail/go-crypto v1.5.2 h1:cucYnvqcY7UOXVD//mSyjeaPY0SSN3v5cDkYPx
 github.com/ProtonMail/go-crypto v1.5.2/go.mod h1:/RaSu30DaKO4RY+XdV/ACcCcZkGr7AhUIduq5sjzzCo=
 github.com/agentnameservice/ans-sdk-go v0.1.20 h1:/ol6aP4B+SHP9J0T+mAV/plFhliD9jJYg7UxU1YGBAA=
 github.com/agentnameservice/ans-sdk-go v0.1.20/go.mod h1:s/zP/m4OuOfJ1wJriWgdCxJS160l2v32uFqY8aCqiNA=
-github.com/agntcy/oasf-sdk/pkg v1.1.0 h1:Z2CfQ+XIjoHvlw2P0jcTRs59nbgVpjdnSVGGxmJTIEo=
-github.com/agntcy/oasf-sdk/pkg v1.1.0/go.mod h1:MAWceG+fNkVjgWbfrQOp64h6f5dbJbd1InP93fiMEiQ=
+github.com/agntcy/oasf-sdk/pkg v1.4.0 h1:NNh2f0x5wzKV9jY96vhVjDEcF5XZK2dria8ezH48mYY=
+github.com/agntcy/oasf-sdk/pkg v1.4.0/go.mod h1:CX0xTlnigFN2ahqUPnG4fdKS0SiDc7ndxJ9sB4BGMZY=
 github.com/alibabacloud-go/alibabacloud-gateway-spi v0.0.4 h1:iC9YFYKDGEy3n/FtqJnOkZsene9olVspKmkX5A2YBEo=
 github.com/alibabacloud-go/alibabacloud-gateway-spi v0.0.4/go.mod h1:sCavSAvdzOjul4cEqeVtvlSaSScfNsTQ+46HwlTL1hc=
 github.com/alibabacloud-go/cr-20160607 v1.0.1 h1:WEnP1iPFKJU74ryUKh/YDPHoxMZawqlPajOymyNAkts=

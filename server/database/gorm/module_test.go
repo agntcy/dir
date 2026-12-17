@@ -4,6 +4,7 @@
 package gorm
 
 import (
+	"strings"
 	"testing"
 
 	coretypes "github.com/agntcy/dir/api/core/types"
@@ -122,7 +123,10 @@ func TestAddRecord_PersistsModuleArtifact(t *testing.T) {
 				artifactMediaType: "application/mcp-server-card+json",
 				data:              map[string]any{"name": "weather"},
 				artifact: &coretypes.ModuleArtifact{
-					Data: []byte(`{"name":"weather"}`),
+					MediaType: "application/mcp-server-card+json",
+					Digest:    "sha256:" + strings.Repeat("a", 64),
+					Size:      18,
+					Data:      []byte(`{"name":"weather"}`),
 				},
 			},
 		},
@@ -139,8 +143,16 @@ func TestAddRecord_PersistsModuleArtifact(t *testing.T) {
 	assert.Equal(t, []string{"https://example.com/.well-known/ai-catalog.json"}, modules[0].GetArtifact().URLs)
 	assert.Equal(t, "1.0", modules[0].GetArtifact().JSON["specVersion"])
 
+	// Every module keeps its artifact, not only an AI Catalog module.
 	require.Equal(t, "integration/mcp", modules[1].Name)
-	assert.Nil(t, modules[1].GetArtifact())
+	require.NotNil(t, modules[1].GetArtifact())
+	assert.Equal(t, &coretypes.ModuleArtifact{
+		MediaType: "application/mcp-server-card+json",
+		Digest:    "sha256:" + strings.Repeat("a", 64),
+		Size:      18,
+		Data:      []byte(`{"name":"weather"}`),
+	}, modules[1].GetArtifact())
+	assert.Equal(t, "sha256:"+strings.Repeat("a", 64), modules[1].ArtifactDigest)
 	assert.Equal(t, "application/mcp-server-card+json", modules[1].ArtifactMediaType)
 }
 
