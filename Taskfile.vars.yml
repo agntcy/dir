@@ -22,7 +22,7 @@ vars:
   # renovate: datasource=go depName=github.com/spiffe/spire versioning=semver
   SPIRE_VERSION: "1.15.5"
   # renovate: datasource=docker depName=docker.io/bitnami/postgresql
-  POSTGRESQL_VERSION: "latest@sha256:0d2c08b19e3897190f19a8da20e6546157c08618d17fede12acd89d56485c4de"
+  POSTGRESQL_VERSION: "latest@sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567"
 
   ## Container images for vulnerability scanning
   VULN_SCAN_IMAGES:
