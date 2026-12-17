@@ -216,6 +216,10 @@ func LoadConfig() (*Config, error) {
 	_ = v.BindEnv("indexer.orphan_sweep.interval")
 	v.SetDefault("indexer.orphan_sweep.interval", indexer.DefaultOrphanSweepInterval)
 
+	// Module artifact URLs: http and https, or https only.
+	_ = v.BindEnv("indexer.https_only")
+	v.SetDefault("indexer.https_only", indexer.DefaultHTTPSOnly)
+
 	//
 	// Signature task configuration (signature verification cache)
 	//

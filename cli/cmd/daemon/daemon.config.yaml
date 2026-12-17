@@ -118,6 +118,10 @@ server:
     listen_address: ":8889"
     public_url: "http://localhost:8889"
     # catalog_title: "AI Catalog"
+  ingest:
+    # Accept only https URLs in module artifacts on push and autosync, instead
+    # of http and https.
+    https_only: false
   policy:
     dir: policies
     # Operation policies: each decides at one or more operations and stores
@@ -174,6 +178,9 @@ reconciler:
     orphan_sweep:
       enabled: true
       interval: 1h
+    # Index only records whose module artifact URLs are https, as
+    # server.ingest.https_only does on push.
+    https_only: false
   signature:
     enabled: true
     interval: 1m

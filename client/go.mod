@@ -13,7 +13,7 @@ require (
 	github.com/agentnameservice/ans-sdk-go v0.1.20
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/utils v1.9.2
-	github.com/agntcy/oasf-sdk/pkg v1.1.0
+	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/fxamacker/cbor/v2 v2.9.6
 	github.com/google/uuid v1.6.0
 	github.com/lestrrat-go/jwx/v2 v2.1.7

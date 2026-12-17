@@ -18,6 +18,7 @@ import (
 	"time"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
+	"github.com/agntcy/dir/server/ingest"
 	"github.com/agntcy/dir/server/policy"
 	policyconfig "github.com/agntcy/dir/server/policy/config"
 	ocistore "github.com/agntcy/dir/server/store/oci"
@@ -32,6 +33,10 @@ var logger = logging.Logger("reconciler/indexer")
 // errDeletedWhileIndexing reports a record deleted between the indexer's pull
 // and its write, whose row the indexer removed again.
 var errDeletedWhileIndexing = errors.New("record was deleted while it was indexed")
+
+// errInvalidArtifact marks a record with an invalid module artifact, which the
+// indexer skips: a push rejects it, but registry sync bypasses ingest.
+var errInvalidArtifact = errors.New("record has an invalid module artifact")
 
 // Task implements the indexer reconciliation task.
 // It scans the local OCI registry for unindexed records and adds them to the database.
@@ -166,6 +171,14 @@ func (t *Task) Run(ctx context.Context) error {
 		err = t.indexRecord(ctx, tag)
 		if errors.Is(err, errDeletedWhileIndexing) {
 			logger.Info("Record was deleted while it was indexed, its row is removed", "tag", tag)
+
+			skippedCount++
+
+			continue
+		}
+
+		if errors.Is(err, errInvalidArtifact) {
+			logger.Warn("Skipping record", "tag", tag, "error", err)
 
 			skippedCount++
 
@@ -315,6 +328,11 @@ func (t *Task) indexRecord(ctx context.Context, tag string) error {
 	adapter, err := record.Decode()
 	if err != nil {
 		return fmt.Errorf("failed to get record adapter: %w", err)
+	}
+
+	// The artifacts are checked as ingest checks them on a push.
+	if err := ingest.ValidateArtifacts(adapter, ingest.WithHTTPSOnly(t.config.HTTPSOnly)); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidArtifact, err)
 	}
 
 	// Add to database

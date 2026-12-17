@@ -15,7 +15,7 @@ require (
 	cel.dev/cel-go v0.33.4
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/utils v1.9.2
-	github.com/agntcy/oasf-sdk/pkg v1.1.0
+	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/casbin/casbin/v2 v2.135.0
 	github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467
 	github.com/glebarez/sqlite v1.11.0

@@ -284,7 +284,7 @@ func New(ctx context.Context, cfg *config.Config, opts ...ServerOption) (*Server
 
 	// Shared ingestion service: single authoritative path for persisting
 	// records/referrers (content store + search index + referrer DB state).
-	ingestor := ingest.New(storeAPI, databaseAPI)
+	ingestor := ingest.New(storeAPI, databaseAPI, ingest.WithHTTPSOnly(cfg.Ingest.HTTPSOnly))
 
 	// Every read of one record by CID passes the same gate: the operation
 	// policies configured at pull.

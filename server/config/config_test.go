@@ -77,6 +77,7 @@ func TestConfig(t *testing.T) {
 				"DIRECTORY_SERVER_EXTRACTOR_REMOTE_ADDR":                   "oasf-sdk:5000",
 				"DIRECTORY_SERVER_EXTRACTOR_ASSET_DIR":                     "/var/lib/oasf-extractor",
 				"DIRECTORY_SERVER_EXTRACTOR_OASF_URL":                      "https://schema.example.com",
+				"DIRECTORY_SERVER_INGEST_HTTPS_ONLY":                       "true",
 			},
 			ExpectedConfig: &Config{
 				ListenAddress: "example.com:8889",
@@ -172,6 +173,7 @@ func TestConfig(t *testing.T) {
 					AssetDir:   "/var/lib/oasf-extractor",
 					OASFURL:    "https://schema.example.com",
 				},
+				Ingest: IngestConfig{HTTPSOnly: true},
 			},
 		},
 		{

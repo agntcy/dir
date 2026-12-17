@@ -122,6 +122,9 @@ const (
 	// DefaultCatalogSignatureLifetime is how long a signed AI Catalog document
 	// stays verifiable after the gateway serves it.
 	DefaultCatalogSignatureLifetime = 24 * time.Hour
+
+	// DefaultIngestHTTPSOnly is whether module artifact URLs must be https.
+	DefaultIngestHTTPSOnly = false
 )
 
 var logger = logging.Logger("config")
@@ -177,6 +180,9 @@ type Config struct {
 	// Extractor configures the OASF taxonomy extractor available to the gateway.
 	// Only consulted when the HTTP gateway is enabled.
 	Extractor ExtractorConfig `json:"extractor,omitzero" mapstructure:"extractor"`
+
+	// Ingest configures the checks a record passes on push and autosync.
+	Ingest IngestConfig `json:"ingest,omitzero" mapstructure:"ingest"`
 }
 
 // AdvertisedOCIAddress returns the OCI endpoint this node advertises to peers
@@ -278,6 +284,14 @@ type ExtractorConfig struct {
 	// OASFURL is the OASF schema endpoint used when loading local assets. Empty
 	// uses the oasf-sdk default.
 	OASFURL string `json:"oasf_url,omitempty" mapstructure:"oasf_url"`
+}
+
+// IngestConfig configures the checks a record passes on push and autosync
+// before it is stored.
+type IngestConfig struct {
+	// HTTPSOnly accepts only https URLs in module artifacts. By default http
+	// and https are both accepted.
+	HTTPSOnly bool `json:"https_only,omitempty" mapstructure:"https_only"`
 }
 
 type SyncConfig struct {
@@ -753,6 +767,12 @@ func LoadConfig(opts ...ConfigOption) (*Config, error) {
 
 	_ = v.BindEnv("extractor.oasf_url")
 	v.SetDefault("extractor.oasf_url", "")
+
+	//
+	// Ingest configuration (checks on push and autosync)
+	//
+	_ = v.BindEnv("ingest.https_only")
+	v.SetDefault("ingest.https_only", DefaultIngestHTTPSOnly)
 
 	// Load configuration into struct
 	decodeHooks := mapstructure.ComposeDecodeHookFunc(
