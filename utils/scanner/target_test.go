@@ -42,8 +42,6 @@ func TestLocateEndpoints_Targets(t *testing.T) {
 	}
 }
 
-const mcpModuleName = "integration/mcp"
-
 // mcpModule builds an MCP module with a local stdio connection followed by
 // one streamable-http connection per endpoint.
 func mcpModule(endpoints ...string) *typesv1.Module {

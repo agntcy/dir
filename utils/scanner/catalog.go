@@ -140,7 +140,7 @@ func forEachCatalogEntry(moduleIndex int, mod *typesv1.Module, entryTypes []stri
 		return
 	}
 
-	document, base := catalogDocument(moduleIndex, mod.GetArtifact())
+	document, base := artifactDocument(moduleIndex, mod.GetArtifact())
 	if document == nil {
 		return
 	}
@@ -207,7 +207,7 @@ func CatalogEntryNames(record *corev1.Record) map[string]CatalogEntryName {
 			continue
 		}
 
-		document, base := catalogDocument(moduleIndex, mod.GetArtifact())
+		document, base := artifactDocument(moduleIndex, mod.GetArtifact())
 		if document == nil {
 			continue
 		}
@@ -237,9 +237,10 @@ func CatalogEntryNames(record *corev1.Record) map[string]CatalogEntryName {
 	return names
 }
 
-// catalogDocument returns the AI Catalog document an artifact carries and the
-// target it lives at. A descriptor with only urls has no document to read.
-func catalogDocument(moduleIndex int, artifact *typesv1.Descriptor) (*structpb.Struct, string) {
+// artifactDocument returns the JSON document an artifact embeds, such as an AI
+// Catalog, and the target it lives at. A descriptor with only urls has no
+// document to read.
+func artifactDocument(moduleIndex int, artifact *typesv1.Descriptor) (*structpb.Struct, string) {
 	base := fmt.Sprintf("/modules/%d/artifact", moduleIndex)
 
 	if document := artifact.GetJson(); document != nil {
@@ -253,7 +254,7 @@ func catalogDocument(moduleIndex int, artifact *typesv1.Descriptor) (*structpb.S
 
 	document := &structpb.Struct{}
 	if err := document.UnmarshalJSON(raw); err != nil {
-		catalogLogger.Warn("AI Catalog artifact data is not a JSON object, skipping", "module", moduleIndex, "error", err)
+		catalogLogger.Warn("artifact data is not a JSON object, skipping", "module", moduleIndex, "error", err)
 
 		return nil, ""
 	}

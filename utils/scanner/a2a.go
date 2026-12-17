@@ -19,8 +19,12 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// DefaultA2ACLIPath is the default binary name resolved via PATH.
-const DefaultA2ACLIPath = "a2a-scanner"
+const (
+	// DefaultA2ACLIPath is the default binary name resolved via PATH.
+	DefaultA2ACLIPath = "a2a-scanner"
+
+	a2aModuleName = "integration/a2a"
+)
 
 var a2aLogger = logging.Logger("utils/scanner/a2a")
 
@@ -34,7 +38,8 @@ type A2AConfig struct {
 	ProcessTimeout time.Duration
 
 	// DisableURLFetch turns off fetching the AgentCards AI Catalog entries
-	// point to by url, leaving only the cards the record carries.
+	// point to by url and the card the a2a module's artifact links to,
+	// leaving only the cards the record carries.
 	DisableURLFetch bool
 
 	// AllowPrivateEndpoints and AllowInsecureTransport apply the MCP endpoint
@@ -45,7 +50,7 @@ type A2AConfig struct {
 }
 
 // A2ARunner invokes a2a-scanner to scan Agent-to-Agent (A2A) protocol
-// AgentCards: the a2a module's card_data and the A2A entries of AI Catalog
+// AgentCards: the a2a module's artifact and the A2A entries of AI Catalog
 // modules. Each card is written to a temporary file and scanned with
 // `a2a-scanner scan-card`.
 type A2ARunner struct {
@@ -67,18 +72,22 @@ func (r *A2ARunner) Name() string { return "a2a" }
 
 // Run scans every A2A AgentCard in the record: the a2a module's card, each
 // inline A2A entry of an AI Catalog module, and each card an entry points to by
-// url. Each card is written to a temporary file and scanned with
-// `a2a-scanner scan-card`. A card that cannot be fetched is a skipped
-// invocation for its entry.
+// url. A module card its artifact only links to is fetched first. Each card is
+// written to a temporary file and scanned with `a2a-scanner scan-card`. A card
+// that cannot be fetched is a skipped invocation for its module or entry.
 func (r *A2ARunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
-	cards := locateA2ACards(record)
-
 	var unusable []*ScanResult
+
+	if !r.cfg.DisableURLFetch {
+		record, unusable = embedLinkedArtifact(ctx, r.fetch, record, a2aModuleName, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport)
+	}
+
+	cards := locateA2ACards(record)
 
 	if !r.cfg.DisableURLFetch {
 		fetched, skipped := r.fetchCardReferences(ctx, recordCatalogReferences(record, catalogTypeA2ACard))
 		cards = append(cards, fetched...)
-		unusable = skipped
+		unusable = append(unusable, skipped...)
 	}
 
 	if len(cards) == 0 {
@@ -162,28 +171,27 @@ func (r *A2ARunner) scanCard(ctx context.Context, card map[string]any) (*ScanRes
 	return result, nil
 }
 
-// extractA2ACard decodes the record and returns the A2A AgentCard stored in
-// the a2a module's card_data field, if present. Per the OASF a2a_data schema
+// extractA2ACard decodes the record and returns the A2A AgentCard the a2a
+// module's artifact embeds. Only a record without such an artifact is read
+// the older way, from a module's card_data field. Per the OASF a2a_data schema
 // (https://schema.oasf.outshift.com/1.0.0/objects/a2a_data) the module's data
 // object holds card_data directly, so the lookup is data.card_data — not a
 // nested data.a2a_data.card_data. The string is the module target, or the
 // record when no card was found. The bool return indicates whether a card
 // was found.
 func extractA2ACard(record *corev1.Record) (map[string]any, string, bool) {
-	if record == nil {
-		return nil, "", false
+	modules := recordModules(record)
+
+	if index, artifact := moduleArtifact(modules, a2aModuleName); artifact != nil {
+		card, _ := artifactDocument(index, artifact)
+		if card == nil {
+			return nil, "", false
+		}
+
+		return card.AsMap(), fmt.Sprintf("/modules/%d", index), true
 	}
 
-	decoded, err := record.Decode()
-	if err != nil {
-		return nil, "", false
-	}
-
-	if !decoded.HasV1() {
-		return nil, "", false
-	}
-
-	for i, mod := range decoded.GetV1().GetModules() {
+	for i, mod := range modules {
 		if card := getNestedStructValue(mod.GetData(), "card_data"); card != nil {
 			return card.AsMap(), fmt.Sprintf("/modules/%d", i), true
 		}
