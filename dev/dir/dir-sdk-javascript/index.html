@@ -2916,6 +2916,8 @@ need to pass what differs from the defaults.</p>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_SERVER_ADDRESS</span><span class="o">=</span><span class="s2">&quot;localhost:8888&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_AUTH_MODE</span><span class="o">=</span><span class="s2">&quot;x509&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_SPIFFE_SOCKET_PATH</span><span class="o">=</span><span class="s2">&quot;/tmp/agent.sock&quot;</span>
+<span class="c1"># Seconds to wait for SPIRE to issue the first X.509-SVID, or trust bundle in jwt mode (default 30)</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_SPIFFE_SVID_TIMEOUT</span><span class="o">=</span><span class="s2">&quot;30&quot;</span>
 
 <span class="c1"># JWT / SPIFFE</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_AUTH_MODE</span><span class="o">=</span><span class="s2">&quot;jwt&quot;</span>

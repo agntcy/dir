@@ -3135,6 +3135,11 @@ cargo<span class="w"> </span>add<span class="w"> </span>serde_json
 <td><code>""</code></td>
 </tr>
 <tr>
+<td><code>DIRECTORY_CLIENT_SPIFFE_SVID_TIMEOUT</code></td>
+<td>Seconds to wait for the first X.509-SVID (<code>x509</code>)</td>
+<td><code>30</code></td>
+</tr>
+<tr>
 <td><code>DIRECTORY_CLIENT_JWT_AUDIENCE</code></td>
 <td>JWT audience (<code>jwt</code>)</td>
 <td><code>""</code></td>
@@ -3279,6 +3284,10 @@ cargo<span class="w"> </span>add<span class="w"> </span>serde_json
 <span class="w">    </span><span class="o">..</span><span class="n">Config</span><span class="p">::</span><span class="n">from_env</span><span class="p">()</span><span class="o">?</span>
 <span class="p">};</span>
 </code></pre></div>
+<p><code>Client::new</code> waits for SPIRE to issue the first X.509-SVID, up to
+<code>spiffe_svid_timeout</code> seconds. The client then follows the Workload API's
+updates: when SPIRE rotates the SVID or the trust bundle, new connections use
+the new one, so a long-lived client keeps working.</p>
 <h3 id="jwt-spiffe">JWT / SPIFFE</h3>
 <div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="n">config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Config</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">server_address</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;localhost:8888&quot;</span><span class="p">.</span><span class="n">into</span><span class="p">(),</span>

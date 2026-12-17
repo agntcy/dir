@@ -2183,34 +2183,6 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Marketplace plugin">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#cursor" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Cursor
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#claude-code" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Claude Code
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
         
           <li class="md-nav__item">
@@ -2752,34 +2724,6 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Marketplace plugin">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#cursor" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Cursor
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#claude-code" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Claude Code
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
         
           <li class="md-nav__item">
@@ -3293,14 +3237,19 @@ ready-made skills and rules. You need <a href="https://nodejs.org/">Node.js</a> 
 <p>The plugin is not in a central store. Add the
 <a href="https://github.com/agntcy/dir-mcp"><code>agntcy/dir-mcp</code></a> repository as a marketplace source,
 then install the plugin.</p>
-<h4 id="cursor">Cursor</h4>
+<p>There is no <code>agntcy-dir</code> plugin for Gemini CLI or Codex CLI. For these clients, add the
+MCP server to the client's configuration file. It does not include the skills and rules.</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:4"><input checked="checked" id="cursor" name="__tabbed_1" type="radio" /><input id="claude-code" name="__tabbed_1" type="radio" /><input id="gemini-cli" name="__tabbed_1" type="radio" /><input id="codex-cli" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="cursor">Cursor</label><label for="claude-code">Claude Code</label><label for="gemini-cli">Gemini CLI</label><label for="codex-cli">Codex CLI</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
 <ol>
 <li>Open the <strong>Plugins</strong> panel from the command palette (<strong>Open Plugins</strong>).</li>
 <li>Select <strong>Browse Marketplace</strong>, then <strong>Add Marketplace</strong>, then <strong>Import from GitHub</strong>.</li>
 <li>Enter <code>github.com/agntcy/dir-mcp</code>.</li>
 <li>In the new marketplace, install <code>agntcy-dir</code>.</li>
 </ol>
-<h4 id="claude-code">Claude Code</h4>
+</div>
+<div class="tabbed-block">
 <p>Run these commands in a terminal:</p>
 <div class="highlight"><pre><span></span><code>claude<span class="w"> </span>plugin<span class="w"> </span>marketplace<span class="w"> </span>add<span class="w"> </span>https://github.com/agntcy/dir-mcp
 claude<span class="w"> </span>plugin<span class="w"> </span>install<span class="w"> </span>agntcy-dir@agntcy-dir-mcp
@@ -3308,6 +3257,30 @@ claude<span class="w"> </span>plugin<span class="w"> </span>install<span class="
 <p>You can also use the UI. Add <code>agntcy/dir-mcp</code> in the <strong>Manage plugins</strong> panel, then install
 <code>agntcy-dir</code> from the <strong>Plugins</strong> tab. The Claude desktop app has the same marketplace in its
 plugin browser.</p>
+</div>
+<div class="tabbed-block">
+<p>Add the server to <code>~/.gemini/settings.json</code>. For one project, use
+<code>.gemini/settings.json</code> in the project root.</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;mcpServers&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;dir-mcp-server&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">&quot;command&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;npx&quot;</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">&quot;args&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;-y&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;@agntcy/dir-mcp&quot;</span><span class="p">]</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>Add the server to <code>~/.codex/config.toml</code>. Codex reads MCP servers from this
+global file only.</p>
+<div class="highlight"><pre><span></span><code><span class="k">[mcp_servers.dir-mcp-server]</span>
+<span class="n">command</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;npx&quot;</span>
+<span class="n">args</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;-y&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;@agntcy/dir-mcp&quot;</span><span class="p">]</span>
+</code></pre></div>
+</div>
+</div>
+</div>
 <p>On first run, the plugin downloads the server binary and a <code>dirctl</code> binary. The plugin
 reads the Directory server settings from <code>dirctl</code> contexts in <code>~/.config/dirctl/config.yaml</code>.
 Use the <code>configure-dir-mcp</code> skill to create and switch contexts in chat.</p>
