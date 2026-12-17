@@ -13,6 +13,7 @@ import (
 	"time"
 
 	coretypes "github.com/agntcy/dir/api/core/types"
+	"github.com/agntcy/dir/api/exportfmt"
 	securityv1 "github.com/agntcy/dir/api/security/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -89,17 +90,17 @@ var catalogModules = map[string]catalogModuleProjection{
 	MCPModuleName: {
 		// A module without an artifact projects a Server Card; one with an
 		// artifact, its server.json (see artifactType).
-		MediaType: ProtocolMCPCardJsonMediaType, Label: "MCP", Suffix: "mcp", Format: "mcp",
+		MediaType: ProtocolMCPCardJsonMediaType, Label: "MCP", Suffix: "mcp", Format: exportfmt.FormatMCP,
 	},
 	A2AModuleName: {
-		MediaType: ProtocolA2ACardJsonMediaType, Label: "A2A", Suffix: "a2a", Format: "a2a",
+		MediaType: ProtocolA2ACardJsonMediaType, Label: "A2A", Suffix: "a2a", Format: exportfmt.FormatA2A,
 	},
 	AgentSkillsModuleName: {
 		// Markdown vs bundle is resolved from module data in getModuleMediaType.
-		MediaType: ProtocolAgentSkillsMdMediaType, Label: "Skill", Suffix: "skill", Format: "agent-skill",
+		MediaType: ProtocolAgentSkillsMdMediaType, Label: "Skill", Suffix: "skill", Format: exportfmt.FormatAgentSkill,
 	},
 	AICatalogModuleName: {
-		MediaType: CatalogMediaType, Label: "AI Catalog", Suffix: "catalog", Format: "ai-catalog",
+		MediaType: CatalogMediaType, Label: "AI Catalog", Suffix: "catalog", Format: exportfmt.FormatAICatalog,
 	},
 }
 
@@ -421,7 +422,7 @@ func artifactType(artifact *coretypes.ModuleArtifact, proj catalogModuleProjecti
 		return artifact.MediaType
 	}
 
-	if proj.Format == "mcp" {
+	if proj.Format == exportfmt.FormatMCP {
 		return ProtocolMCPServerJsonMediaType
 	}
 

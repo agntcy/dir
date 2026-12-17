@@ -325,7 +325,7 @@ func (c *aiFinderController) ExportAgent(ctx context.Context, req *catalogv1.Exp
 	formatter, err := c.exportFormatter(formatName)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "unsupported format %q; supported: %s",
-			formatName, strings.Join(append(exportfmt.KnownFormats(), formatAICatalog), ", "))
+			formatName, strings.Join(exportfmt.KnownFormats(), ", "))
 	}
 
 	if err := ctx.Err(); err != nil {

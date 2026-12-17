@@ -11,6 +11,7 @@ import (
 	oasftypesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
+	"github.com/agntcy/dir/api/exportfmt"
 	"github.com/agntcy/dir/server/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ func exportAICatalog(t *testing.T, modules ...*oasftypesv1.Module) ([]byte, erro
 	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{}, servesEverything(),
 		config.HTTPGatewayConfig{PublicURL: "https://dir.example"}, &fakeStoreAPI{record: record})
 
-	resp, err := ctrl.ExportAgent(t.Context(), &catalogv1.ExportAgentRequest{Cid: "cid123", Format: formatAICatalog})
+	resp, err := ctrl.ExportAgent(t.Context(), &catalogv1.ExportAgentRequest{Cid: "cid123", Format: exportfmt.FormatAICatalog})
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the tests read its status
 	}
