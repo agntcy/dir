@@ -97,7 +97,7 @@ The filter of `/v1/catalog` and `/v1/agents` takes `field=value` clauses joined 
 | Field | Matches |
 |-------|---------|
 | `identifier` | The record a Directory entry identifier names |
-| `digest` | Records with an artifact of that digest, and AI Catalogs that list an entry with it |
+| `digest` | Records with a module artifact of that digest. An imported AI Catalog is found by its own digest; the entries it lists are not searched |
 | `type` | Entry types, for example `application/mcp-server+json` |
 | `displayName`, `publisherId`, `createdAfter`, `updatedAfter`, `verified`, `trusted`, `safe`, `tags` | As before |
 
@@ -106,7 +106,7 @@ curl "$DIR_URL/v1/catalog?filter=digest=sha256:69e58009…"
 curl "$DIR_URL/v1/catalog?filter=type=application/a2a-agent-card%2Bjson"
 ```
 
-The same bytes have the same digest wherever they appear, so a `digest=` search finds a `SKILL.md` that is its own record and every imported catalog that lists it.
+The same bytes have the same digest wherever they appear, so a `digest=` search finds every record that stores a given `SKILL.md`, card or `server.json`.
 
 ## Scans
 
