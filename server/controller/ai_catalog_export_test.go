@@ -86,9 +86,9 @@ func TestExportAgent_AICatalog(t *testing.T) {
 func TestParseAgentFilter_IdentifierAndDigest(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("ab", 32)
 
-	f, err := parseAgentFilter("identifier=urn:air:org.agntcy:cid:baeare1:a2a-0 AND digest=" + digest)
+	f, err := parseAgentFilter("identifier=urn:air:dir.example:org.agntcy/ref/baeare1:a2a AND digest=" + digest)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"urn:air:org.agntcy:cid:baeare1:a2a-0"}, f.Identifiers)
+	assert.Equal(t, []string{"urn:air:dir.example:org.agntcy/ref/baeare1:a2a"}, f.Identifiers)
 	assert.Equal(t, []string{digest}, f.Digests)
 
 	_, err = parseAgentFilter("digest=abc")
