@@ -459,6 +459,8 @@ A2A-only record, points you to `dirctl export`.
 | `--dry-run` | Preview the plan without writing | `false` |
 | `--yes` / `-y` | Skip the confirmation prompt | `false` |
 | `--pin` | Hold the package at the version that was installed. Implied when the reference names an explicit `:version` | `false` |
+| `--allow-http` | Fetch a linked artifact over plain `http`, and from private or local addresses | `false` |
+| `--max-artifact-size` | Largest linked artifact to fetch, in bytes | `536870912` |
 
 Valid agent IDs: `claude-code`, `claude-desktop`, `cursor`, `vscode`, `windsurf`,
 `cline`, `roo`, `gemini`, `opencode`, `zed`, `continue`, `codex` (see
@@ -1170,13 +1172,15 @@ Fetch and import records from registries or local sources.
 | `mcp` | Local JSON (one server or array) | `--file-path` |
 | `a2a` | Local A2A AgentCard JSON | `--file-path` |
 | `agent-skill` | Local Agent Skills directory with `SKILL.md` | `--file-path` |
+| `ai-catalog` | Local AI Catalog JSON, or a directory of `*.json` files | `--file-path` |
+| `oasf` | Local OASF records, for example `--dry-run` output | `--file-path` |
 
 **Configuration Options:**
 
 | Flag | Environment Variable | Description | Required | Default |
 |------|---------------------|-------------|----------|---------|
 | `--config` | - | Path to a YAML import config file (enricher, scanner, authors, and more); values are overridden by command-line flags | No | - |
-| `--type` | - | Import kind (`mcp-registry`, `mcp`, `a2a`, `agent-skill`) | No | - |
+| `--type` | - | Import kind (`mcp-registry`, `mcp`, `a2a`, `agent-skill`, `ai-catalog`, `oasf`) | No | - |
 | `--url` | - | Registry base URL (required when `--type=mcp-registry`) | No | - |
 | `--file-path` | - | Path to local JSON file or skill directory | No | - |
 | `--output-cids` | - | Write imported CIDs to a file (one per line) | No | - |
@@ -1421,8 +1425,10 @@ Pull a record and transform it to the requested format.
 
 | Format | Output | Description |
 |--------|--------|-------------|
-| `a2a` | `.json` | A2A AgentCard JSON for Agent-to-Agent protocol interop |
-| `agent-skill` | `.md` | SKILL.md artifact for agentic CLI consumption (Cursor, Claude Code, etc.) |
+| `a2a` | `.json` | The stored A2A AgentCard, as stored |
+| `agent-skill` | `.md` or `.gzip` | The stored SKILL.md, or the skill bundle when that is what the record stores (`agent-skill-bundle` is an alias) |
+| `mcp` | `.json` | The stored MCP server definition (`server.json`), as stored |
+| `ai-catalog` | `.json` | The stored AI Catalog document, as stored |
 | `mcp-ghcopilot` | `.json` | GitHub Copilot MCP configuration JSON |
 | `mcp-claudecode` | `.json` | Claude Code MCP configuration JSON (`.mcp.json` `mcpServers` shape) |
 | `mcp-cursor` | `.json` | Cursor IDE MCP configuration JSON (`.cursor/mcp.json` `mcpServers` shape) |
@@ -1435,6 +1441,8 @@ Pull a record and transform it to the requested format.
 |------|-------------|---------|
 | `--format` | Export format (see table above); **required** | - |
 | `--output-file` | File path to write the exported data (default: stdout) | - |
+| `--allow-http` | Fetch a linked artifact over plain `http`, and from private or local addresses | `false` |
+| `--max-artifact-size` | Largest linked artifact to fetch, in bytes | `536870912` |
 
 **Batch Export Flags:**
 
@@ -1450,7 +1458,7 @@ When `--output-dir` is used, at least one search filter is required. All standar
 
     For different export formats, the batch behaviour varies:
 
-    - **a2a / oasf**: One file per record (`<name>.json`).
+    - **a2a / mcp / ai-catalog**: One file per record (`<name>.json`).
     - **agent-skill**: One subdirectory per skill (`<name>/SKILL.md`).
     - **mcp-ghcopilot**: All matched MCP servers are merged into a single `mcp.json` with combined `servers` and `inputs` maps.
     - **mcp-claudecode**: All matched MCP servers are merged into a single `mcp.json` with a combined `mcpServers` map.
