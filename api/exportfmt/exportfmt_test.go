@@ -16,6 +16,7 @@ import (
 	oasfv1alpha1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1alpha1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/api/exportfmt"
+	"github.com/agntcy/oasf-sdk/pkg/descriptor"
 	"github.com/agntcy/oasf-sdk/pkg/translator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -236,6 +237,7 @@ func TestKnownFormats(t *testing.T) {
 	assert.Contains(t, formats, "agent-skill")
 	assert.Contains(t, formats, "agent-skill-bundle")
 	assert.Contains(t, formats, "skill")
+	assert.Contains(t, formats, "mcp")
 	assert.Contains(t, formats, "mcp-ghcopilot")
 	assert.Contains(t, formats, "mcp-cursor")
 	assert.Contains(t, formats, "mcp-claudecode")
@@ -350,41 +352,80 @@ func TestSkillFormatter_FileExtension(t *testing.T) {
 	assert.Equal(t, ".md", f.FileExtension())
 }
 
-func TestSkillBundleFormatter_Format(t *testing.T) {
-	f, err := exportfmt.GetFormatter("agent-skill-bundle")
+func TestSkillFormatter_FormatsABundle(t *testing.T) {
+	record := newSkillBundleTestRecord(t)
+	wantArchive, err := base64.StdEncoding.DecodeString(skillBundleArchiveBase64(t))
 	require.NoError(t, err)
 
-	t.Run("round-trips skill bundle archive", func(t *testing.T) {
-		record := newSkillBundleTestRecord(t)
-		wantArchive, err := base64.StdEncoding.DecodeString(skillBundleArchiveBase64(t))
+	// agent-skill-bundle is an alias of agent-skill.
+	for _, name := range []string{"agent-skill", "agent-skill-bundle"} {
+		f, err := exportfmt.GetFormatter(name)
 		require.NoError(t, err)
 
 		output, err := f.Format(record)
 		require.NoError(t, err)
-		assert.Equal(t, wantArchive, output)
-	})
-
-	t.Run("returns error for record with nil data", func(t *testing.T) {
-		record := &corev1.Record{}
-
-		_, err := f.Format(record)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "record contains no data")
-	})
-
-	t.Run("returns error for markdown-only skill record", func(t *testing.T) {
-		record := newSkillTestRecord(t)
-
-		_, err := f.Format(record)
-		require.Error(t, err)
-		assert.ErrorIs(t, err, exportfmt.ErrUnsupportedRecord)
-	})
+		assert.Equal(t, wantArchive, output, name)
+		assert.Equal(t, ".gzip", exportfmt.ExtensionFor(f, output), name)
+	}
 }
 
-func TestSkillBundleFormatter_FileExtension(t *testing.T) {
-	f, err := exportfmt.GetFormatter("agent-skill-bundle")
+func TestExtensionFor_MarkdownSkill(t *testing.T) {
+	f, err := exportfmt.GetFormatter("agent-skill")
 	require.NoError(t, err)
-	assert.Equal(t, ".gzip", f.FileExtension())
+
+	output, err := f.Format(newSkillTestRecord(t))
+	require.NoError(t, err)
+	assert.Equal(t, ".md", exportfmt.ExtensionFor(f, output))
+}
+
+func newMCPArtifactRecord(t *testing.T, artifact map[string]any) *corev1.Record {
+	t.Helper()
+
+	data, err := structpb.NewStruct(map[string]any{
+		"schema_version": "1.2.0",
+		"name":           "io.example/hello",
+		"version":        "1.0.0",
+		"modules":        []any{map[string]any{"name": "integration/mcp", "artifact": artifact}},
+	})
+	require.NoError(t, err)
+
+	return &corev1.Record{Data: data}
+}
+
+func TestMCPServerFormatter_Format(t *testing.T) {
+	f, err := exportfmt.GetFormatter("mcp")
+	require.NoError(t, err)
+	assert.Equal(t, ".json", f.FileExtension())
+
+	serverJSON := []byte(`{"name":"io.example/hello", "version":"1.0.0", "x-custom":{"a":1}}`)
+
+	t.Run("writes the stored server.json as is", func(t *testing.T) {
+		record := newMCPArtifactRecord(t, map[string]any{
+			"media_type": "application/mcp-server+json",
+			"digest":     "sha256:00",
+			"data":       base64.StdEncoding.EncodeToString(serverJSON),
+		})
+
+		output, err := f.Format(record)
+		require.NoError(t, err)
+		// Byte for byte, not merely the same JSON.
+		assert.True(t, bytes.Equal(serverJSON, output), "got %s", output)
+	})
+
+	t.Run("refuses a linked artifact until it is fetched", func(t *testing.T) {
+		record := newMCPArtifactRecord(t, map[string]any{
+			"digest": "sha256:00",
+			"urls":   []any{"https://example.com/server.json"},
+		})
+
+		_, err := f.Format(record)
+		require.ErrorIs(t, err, descriptor.ErrNotEmbedded)
+	})
+
+	t.Run("refuses a record without the MCP artifact", func(t *testing.T) {
+		_, err := f.Format(newTestRecord())
+		require.ErrorIs(t, err, exportfmt.ErrUnsupportedRecord)
+	})
 }
 
 func TestExtractSkillBundleArchive(t *testing.T) {

@@ -5,16 +5,19 @@
 package install
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/cli/internal/agentcfg"
 	"github.com/agntcy/dir/cli/internal/agentinstall"
+	"github.com/agntcy/dir/cli/internal/artifactfetch"
 	"github.com/agntcy/dir/cli/presenter"
 	ctxUtils "github.com/agntcy/dir/cli/util/context"
 	"github.com/agntcy/dir/cli/util/prompt"
 	"github.com/agntcy/dir/cli/util/reference"
+	"github.com/agntcy/oasf-sdk/pkg/translator"
 	"github.com/spf13/cobra"
 )
 
@@ -92,6 +95,7 @@ Examples:
 func init() {
 	addSelectionFlags(Command, &opts)
 	addPinFlag(Command, &opts)
+	artifactfetch.AddFlags(Command.Flags(), &opts.artifacts)
 
 	Command.AddCommand(runCmd)
 	Command.AddCommand(uninstallCmd)
@@ -159,12 +163,23 @@ func pullAndDerive(cmd *cobra.Command, input string) (applied, error) {
 		return applied{}, fmt.Errorf("failed to pull record: %w", err)
 	}
 
-	arts, err := agentinstall.DeriveArtifacts(rec)
+	arts, err := deriveArtifacts(cmd.Context(), rec)
 	if err != nil {
 		return applied{}, err
 	}
 
 	return applied{record: rec, arts: arts, pinned: pinRequested(input)}, nil
+}
+
+// deriveArtifacts derives what to install from the record, fetching the
+// linked skill or MCP payload it needs first.
+func deriveArtifacts(ctx context.Context, rec *corev1.Record) (agentinstall.Artifacts, error) {
+	rec, err := artifactfetch.Embed(ctx, opts.artifacts, rec, translator.AgentSkillsModuleName, translator.MCPModuleName)
+	if err != nil {
+		return agentinstall.Artifacts{}, err //nolint:wrapcheck // Embed names the module and URL.
+	}
+
+	return agentinstall.DeriveArtifacts(rec) //nolint:wrapcheck // DeriveArtifacts names the module problem.
 }
 
 // pinRequested reports whether this install should hold the package at the
