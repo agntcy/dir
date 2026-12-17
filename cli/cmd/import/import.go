@@ -37,19 +37,21 @@ func validateOutputFormat(format string) error {
 
 var Command = &cobra.Command{
 	Use:   "import",
-	Short: "Import MCP, A2A, Agent Skill, or OASF records into DIR from a registry, file, or directory",
-	Long: `Import MCP server, A2A AgentCard, Agent Skill, or OASF records into DIR. Records are transformed, enriched, optionally
-scanned, then pushed. The same pipeline runs for every source.
+	Short: "Import MCP, A2A, Agent Skill, AI Catalog, or OASF records into DIR from a registry, file, or directory",
+	Long: `Import MCP server, A2A AgentCard, Agent Skill, AI Catalog, or OASF records into DIR. Records are transformed,
+enriched, optionally scanned, then pushed. The same pipeline runs for every source.
 
 Import kinds (--type):
   mcp            Local JSON: one MCP server object or a JSON array, or a directory of such files (--file-path)
   mcp-registry   HTTP MCP registry, e.g. v0.1 list API (--url)
   a2a            Local JSON: one A2A AgentCard or an array of cards, or a directory of such files (--file-path)
   agent-skill    Local directory: one Agent Skills folder containing SKILL.md (--file-path); see https://agentskills.io/specification
+  ai-catalog     Local JSON: one AI Catalog document, or a directory of such files (--file-path); each document becomes
+                 one record that stores it as published. This Directory's own AI Catalog is refused
   oasf           Local JSON: records already in OASF format, or a directory of such files (--file-path); re-imports --dry-run output
 
-For mcp, a2a and oasf, --file-path may be a directory, in which case every *.json
-file directly inside it is imported. The search is not recursive, and a file that
+For mcp, a2a, ai-catalog and oasf, --file-path may be a directory, in which case every
+*.json file directly inside it is imported. The search is not recursive, and a file that
 fails to parse is reported without stopping the rest of the run.
 
 Without --config, <home>/.agntcy/dir/import.config.yaml is used; it is created from
@@ -65,6 +67,7 @@ Examples:
   dirctl import --type=a2a --file-path=./agent.json
   dirctl import --type=a2a --file-path=./agent-cards/
   dirctl import --type=agent-skill --file-path=./my-skill
+  dirctl import --type=ai-catalog --file-path=./ai-catalog.json
 
   dirctl import --type=mcp-registry --url=https://registry.modelcontextprotocol.io/v0.1 --sign --key=./cosign.key
 
@@ -136,6 +139,10 @@ func runImport(cmd *cobra.Command) error {
 	}
 
 	if err := checkMCPServerInstalled(opts.Enricher); err != nil {
+		return err
+	}
+
+	if err := refuseOwnCatalog(cmd.Context(), c.AIFinder(), &opts.Config); err != nil {
 		return err
 	}
 

@@ -68,9 +68,9 @@ func init() {
 func addImportFlags(fs *pflag.FlagSet, o *options) {
 	fs.StringVar(&o.ConfigFile, "config", "", "Path to a YAML import config file. Values are overridden by command-line flags")
 
-	fs.StringVar(&o.FilePath, "file-path", "", "Path to source: JSON file, or directory of *.json files, for mcp/a2a/oasf; skill directory for agent-skill")
+	fs.StringVar(&o.FilePath, "file-path", "", "Path to source: JSON file, or directory of *.json files, for mcp/a2a/ai-catalog/oasf; skill directory for agent-skill")
 
-	fs.StringVar(&o.TypeFlag, "type", "", "Import kind: mcp, mcp-registry, a2a, agent-skill (local Agent Skills directory with SKILL.md), or oasf")
+	fs.StringVar(&o.TypeFlag, "type", "", "Import kind: mcp, mcp-registry, a2a, agent-skill (local Agent Skills directory with SKILL.md), ai-catalog, or oasf")
 	fs.StringVar(&o.RegistryURL, "url", "", "Registry base URL (required when --type=mcp-registry)")
 	fs.StringToStringVar(&o.Filters, "filter", nil, "Filters (key=value)")
 	fs.IntVar(&o.Limit, "limit", 0, "Maximum number of records to import (0 = no limit)")
