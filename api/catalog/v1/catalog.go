@@ -24,10 +24,6 @@ const (
 	// entry carrying an embedded or nested AI Catalog.
 	CatalogMediaType = "application/ai-catalog+json"
 
-	// CatalogHostURN is the publisher segment of the identifiers of earlier
-	// Directory versions: urn:air:org.agntcy:cid:<cid>[:<suffix>].
-	CatalogHostURN = "org.agntcy"
-
 	// recordRefName begins the {name} of a record's identifiers, which the
 	// record's CID ends: urn:air:<publisher>:org.agntcy/ref/<cid>[:<kind>].
 	recordRefName = "org.agntcy/ref/"
@@ -622,15 +618,12 @@ func Identifier(publicURL, name, kind string) string {
 }
 
 // CIDFromIdentifier returns the CID of the record a Directory entry
-// identifier names, for its own entry or a nested one, also in the form of
-// earlier Directory versions.
+// identifier, urn:air:<publisher>:org.agntcy/ref/<cid>[:<kind>], names.
 func CIDFromIdentifier(identifier string) (string, bool) {
-	rest, ok := strings.CutPrefix(identifier, "urn:air:"+CatalogHostURN+":cid:")
-	if !ok {
-		if rest, ok = strings.CutPrefix(identifier, "urn:air:"); ok {
-			_, rest, _ = strings.Cut(rest, ":")
-			rest, ok = strings.CutPrefix(rest, recordRefName)
-		}
+	rest, ok := strings.CutPrefix(identifier, "urn:air:")
+	if ok {
+		_, rest, _ = strings.Cut(rest, ":")
+		rest, ok = strings.CutPrefix(rest, recordRefName)
 	}
 
 	if cid, _, _ := strings.Cut(rest, ":"); ok && cid != "" {
@@ -638,10 +631,6 @@ func CIDFromIdentifier(identifier string) (string, bool) {
 	}
 
 	return "", false
-}
-
-func GetCatalogUrnFor(values ...string) string {
-	return fmt.Sprintf("urn:air:%s:%s", CatalogHostURN, strings.Join(values, ":"))
 }
 
 func buildScanManifestValue(reports []ScanReportSummary) (*structpb.Value, error) {
