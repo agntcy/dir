@@ -450,7 +450,8 @@ func parseCatalogEntry(raw []byte) (catalog.CatalogEntry, error) {
 		return catalog.CatalogEntry{}, fmt.Errorf("catalog entry has no identifier")
 	}
 
-	if entry.Type == catalog.MediaTypeCatalog {
+	// A nested catalog the entry links instead of embedding is read from its url.
+	if entry.Type == catalog.MediaTypeCatalog && len(entry.Data) > 0 {
 		if _, err := catalog.Parse(entry.Data); err != nil {
 			return catalog.CatalogEntry{}, fmt.Errorf("parse nested catalog %q: %w", entry.Identifier, err)
 		}
