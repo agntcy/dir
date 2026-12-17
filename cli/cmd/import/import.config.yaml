@@ -9,9 +9,9 @@
 #   dirctl import --config import.config.yaml --filter search=devtools --limit 50
 #   dirctl import --config import.config.yaml --dry-run --output-dir ./out
 
-type: mcp-registry            # mcp | mcp-registry | a2a | agent-skill
+type: mcp-registry            # mcp | mcp-registry | a2a | agent-skill | ai-catalog | oasf
 url: https://registry.modelcontextprotocol.io/v0.1
-# file_path: ./servers.json   # required when type is mcp | a2a | agent-skill
+# file_path: ./servers.json   # required when type is mcp | a2a | agent-skill | ai-catalog | oasf
 
 filters:
   search: analytics
@@ -59,7 +59,7 @@ limit: 100                    # 0 = no limit
 #     oasf_url: https://schema.oasf.outshift.com
 #     asset_dir: ~/.agntcy/oasf-sdk/extractor
 
-schema_version: "1.1.0"
+schema_version: "1.2.0"
 
 output_dir: ./import-out
 dry_run: false

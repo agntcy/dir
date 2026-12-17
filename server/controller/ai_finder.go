@@ -369,7 +369,7 @@ func (c *aiFinderController) ExportAgent(ctx context.Context, req *catalogv1.Exp
 	}
 
 	return &httpbodypb.HttpBody{
-		ContentType: exportfmt.ContentTypeForExtension(formatter.FileExtension()),
+		ContentType: exportfmt.ContentTypeForExtension(exportfmt.ExtensionFor(formatter, data)),
 		Data:        data,
 	}, nil
 }

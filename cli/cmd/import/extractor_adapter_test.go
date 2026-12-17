@@ -5,6 +5,7 @@ package importcmd
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	extractor "github.com/agntcy/dir/utils/extractor"
@@ -17,13 +18,14 @@ import (
 // the adapter's option forwarding and class cap can be tested without a model.
 type fakeExtractor struct {
 	res     extractor.Result
+	err     error
 	gotOpts extractor.ExtractOptions
 }
 
 func (f *fakeExtractor) Extract(_ context.Context, _ string, opts extractor.ExtractOptions) (extractor.Result, error) {
 	f.gotOpts = opts
 
-	return f.res, nil
+	return f.res, f.err
 }
 
 func (f *fakeExtractor) Close() error { return nil }
@@ -82,4 +84,13 @@ func TestAdapterCapsSkillsAndDomains(t *testing.T) {
 	assert.Equal(t, uint32(1), got.Skills[0].ID)
 	assert.Equal(t, uint32(enrichMaxClasses), got.Skills[enrichMaxClasses-1].ID)
 	assert.Equal(t, uint32(100), got.Domains[0].ID)
+}
+
+func TestAdapterHintsAtAModelWithoutTheSchemaVersion(t *testing.T) {
+	fake := &fakeExtractor{err: errors.New(`unsupported OASF version "1.2.0" (supported: 0.8.0, 1.0.0, 1.1.0)`)}
+	a := &oasfExtractorAdapter{ext: fake, schemaVersion: "1.2.0"}
+
+	_, err := a.Extract(context.Background(), "review code")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "dirctl init --yes")
 }

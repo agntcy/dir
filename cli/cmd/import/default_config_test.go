@@ -50,7 +50,7 @@ func TestDefaultConfigSelectsAutoMode(t *testing.T) {
 	// Nothing is provisioned in the isolated home, so provisioning is pending.
 	assert.True(t, o.needsAutoProvision)
 	require.NoError(t, o.Enricher.Validate())
-	assert.Equal(t, "1.1.0", o.SchemaVersion)
+	assert.Equal(t, "1.2.0", o.SchemaVersion)
 	assert.Equal(t, "mcp-registry", string(o.Type))
 }
 
