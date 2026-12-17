@@ -66,7 +66,6 @@ type Record struct {
 	ScanReports    []ScanReport            `gorm:"foreignKey:RecordCID;references:RecordCID;constraint:OnDelete:CASCADE"`
 	ScanResults    []ScanResult            `gorm:"foreignKey:RecordCID;references:RecordCID;constraint:OnDelete:CASCADE"`
 	IdentityClaims []IdentityClaim         `gorm:"foreignKey:RecordCID;references:RecordCID;constraint:OnDelete:CASCADE"`
-	EntryDigests   []EntryDigest           `gorm:"foreignKey:RecordCID;references:RecordCID;constraint:OnDelete:CASCADE"`
 	UsageMetrics   *RecordUsageMetrics     `gorm:"foreignKey:RecordCID;references:RecordCID;constraint:OnDelete:CASCADE"`
 }
 
@@ -170,11 +169,7 @@ func (d *DB) AddRecord(record coretypes.Record) error {
 		// up to date, which backfills rows indexed before every module kept one.
 		logger.Debug("Record already exists in search database, skipping insert", "record_cid", existingRecord.RecordCID, "cid", cid)
 
-		if err := d.backfillModuleArtifacts(cid, record.GetModules()); err != nil {
-			return err
-		}
-
-		return d.backfillEntryDigests(cid, record.GetModules())
+		return d.backfillModuleArtifacts(cid, record.GetModules())
 	}
 
 	// If error is not "record not found", return the error
@@ -196,7 +191,6 @@ func (d *DB) AddRecord(record coretypes.Record) error {
 		Modules:       convertModules(record.GetModules(), cid),
 		Domains:       convertDomains(record.GetDomains(), cid),
 		Annotations:   convertAnnotations(record.GetAnnotations(), cid),
-		EntryDigests:  convertEntryDigests(record.GetModules(), cid),
 	}
 
 	// Let GORM handle the entire creation with associations
