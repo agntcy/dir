@@ -271,21 +271,29 @@ func TestWaitForShutdown(t *testing.T) {
 		discoveryErr := make(chan error, 1)
 		discoveryErr <- errors.New("runtime discovery failed for every adapter")
 
-		err := waitForShutdown(context.Background(), make(chan os.Signal), discoveryErr, make(chan struct{}))
+		err := waitForShutdown(context.Background(), make(chan os.Signal), discoveryErr, context.Background())
 		require.ErrorContains(t, err, "every adapter")
+	})
+
+	t.Run("zot controller failing is an error", func(t *testing.T) {
+		zotCtx, cancel := context.WithCancelCause(context.Background())
+		cancel(errors.New("listen tcp 127.0.0.1:5555: bind: address already in use"))
+
+		err := waitForShutdown(context.Background(), make(chan os.Signal), make(chan error), zotCtx)
+		require.ErrorContains(t, err, "address already in use")
 	})
 
 	t.Run("a signal is a normal shutdown", func(t *testing.T) {
 		sig := make(chan os.Signal, 1)
 		sig <- syscall.SIGTERM
 
-		require.NoError(t, waitForShutdown(context.Background(), sig, make(chan error), make(chan struct{})))
+		require.NoError(t, waitForShutdown(context.Background(), sig, make(chan error), context.Background()))
 	})
 
 	t.Run("a cancelled context is a normal shutdown", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		require.NoError(t, waitForShutdown(ctx, make(chan os.Signal), make(chan error), make(chan struct{})))
+		require.NoError(t, waitForShutdown(ctx, make(chan os.Signal), make(chan error), context.Background()))
 	})
 }
