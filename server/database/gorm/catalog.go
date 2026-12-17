@@ -136,6 +136,7 @@ func (d *DB) GetCatalogEntries(opts ...types.CatalogQueryOption) ([]*catalogv1.C
 			catalogv1.WithScanReports(convertScanReports(records[i].ScanReports)),
 			catalogv1.WithEntryScanResults(convertScanResults(records[i].ScanResults)),
 			catalogv1.WithTrustStatus(deriveTrustStatus(&records[i])),
+			catalogv1.WithPublicURL(cfg.PublicURL),
 		}
 
 		if metrics, err := d.GetUsageMetrics(records[i].RecordCID); err == nil {

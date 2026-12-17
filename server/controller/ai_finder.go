@@ -282,6 +282,7 @@ func (c *aiFinderController) GetAgent(ctx context.Context, req *catalogv1.GetAge
 		types.WithCIDs(cid),
 		types.WithLimit(1),
 		types.WithTrustContributor(c.hostIdentifier()),
+		types.WithPublicURL(c.cfg.PublicURL),
 	)
 	if err != nil {
 		aiFinderLogger.Error("failed to load catalog entry", "cid", cid, "error", err)
@@ -319,10 +320,10 @@ func (c *aiFinderController) ExportAgent(ctx context.Context, req *catalogv1.Exp
 		return nil, status.Error(codes.Unimplemented, "agent export is not enabled on this registry") //nolint:wrapcheck
 	}
 
-	formatter, err := exportfmt.GetFormatter(formatName)
+	formatter, err := c.exportFormatter(formatName)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "unsupported format %q; supported: %s",
-			formatName, strings.Join(exportfmt.KnownFormats(), ", "))
+			formatName, strings.Join(append(exportfmt.KnownFormats(), formatAICatalog), ", "))
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -397,13 +398,13 @@ func (c *aiFinderController) hostIdentifier() string {
 		return c.cfg.PublicURL
 	}
 
-	return catalogv1.GetCatalogUrnFor("host", c.hostId)
+	return catalogv1.Identifier("", "org.agntcy/host/"+c.hostId, "")
 }
 
 // nestedCatalogEntry is a well-known pointer at a filtered GET /v1/catalog document.
 func (c *aiFinderController) nestedCatalogEntry(name, displayName, description, mediaType, tag string) *catalogv1.CatalogEntry {
 	return &catalogv1.CatalogEntry{
-		Identifier:  catalogv1.GetCatalogUrnFor("catalog", name),
+		Identifier:  catalogv1.Identifier(c.cfg.PublicURL, "org.agntcy/catalog", name),
 		DisplayName: displayName,
 		Type:        catalogv1.CatalogMediaType,
 		Description: new(description),
@@ -468,7 +469,7 @@ func (c *aiFinderController) listCatalogPage(ctx context.Context, filter, orderB
 		return nil, "", 0, status.Error(codes.Internal, "failed to count catalog entries") //nolint:wrapcheck
 	}
 
-	entries, hasMore, err := c.db.GetCatalogEntries(append(opts, types.WithTrustContributor(c.hostIdentifier()))...)
+	entries, hasMore, err := c.db.GetCatalogEntries(append(opts, types.WithTrustContributor(c.hostIdentifier()), types.WithPublicURL(c.cfg.PublicURL))...)
 	if err != nil {
 		aiFinderLogger.Error("failed to list catalog entries", "error", err)
 
