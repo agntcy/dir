@@ -539,7 +539,7 @@ func TestEmbeddedZot(t *testing.T) {
 // "close of closed channel". The returned context must also carry the bind
 // error as its cause so the daemon exits nonzero.
 func TestRunEmbeddedZotPortInUseShutsDownOnce(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
@@ -548,7 +548,7 @@ func TestRunEmbeddedZotPortInUseShutsDownOnce(t *testing.T) {
 
 	// The controller keeps cache.db open for the life of the process, so a
 	// t.TempDir would fail to remove it on Windows.
-	rootDirectory, err := os.MkdirTemp("", "dir-embedded-zot-")
+	rootDirectory, err := os.MkdirTemp("", "dir-embedded-zot-") //nolint:usetesting // t.TempDir fails its cleanup on Windows, see above
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
