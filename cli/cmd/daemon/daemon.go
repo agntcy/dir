@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -87,13 +88,13 @@ func removePIDFile() {
 }
 
 func runEmbeddedZot(parentCtx context.Context, address string, rootDirectory string) context.Context {
-	ctx, cancel := context.WithCancel(parentCtx)
+	ctx, cancel := context.WithCancelCause(parentCtx)
 
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		logger.Error("failed to split host and port", "error", err)
 
-		cancel()
+		cancel(err)
 
 		return ctx
 	}
@@ -108,24 +109,25 @@ func runEmbeddedZot(parentCtx context.Context, address string, rootDirectory str
 	ctrl := zotapi.NewController(conf)
 
 	go func(ctx context.Context) {
-		shutdown := func() {
-			defer cancel()
+		var shutdownOnce sync.Once
 
-			logger.Info("shutting down zot controller")
-			ctrl.Shutdown()
+		shutdown := func(cause error) {
+			shutdownOnce.Do(func() {
+				logger.Info("shutting down zot controller")
+				ctrl.Shutdown()
+
+				cancel(cause)
+			})
 		}
 
 		go func() {
 			<-ctx.Done()
-			shutdown()
-		}()
-
-		defer func() {
-			shutdown()
+			shutdown(nil)
 		}()
 
 		if err := ctrl.Init(); err != nil {
 			logger.Error("failed to init zot controller", "error", err)
+			shutdown(err)
 
 			return
 		}
@@ -135,8 +137,12 @@ func runEmbeddedZot(parentCtx context.Context, address string, rootDirectory str
 				logger.Error("failed to run zot controller", "error", err)
 			}
 
+			shutdown(err)
+
 			return
 		}
+
+		shutdown(nil)
 	}(ctx)
 
 	return ctx
