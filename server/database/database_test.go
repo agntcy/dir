@@ -4,6 +4,7 @@
 package database
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 	dbconfig "github.com/agntcy/dir/server/database/config"
 	gormdb "github.com/agntcy/dir/server/database/gorm"
 	"github.com/agntcy/dir/server/types"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type testRecord struct {
@@ -1052,4 +1055,21 @@ func TestCountRecords_AgreesWithGetRecordCIDs_UnderExclusion(t *testing.T) {
 
 	//nolint:gosec // len(cids) is bounded by database size, no overflow risk
 	assert.Equal(t, uint32(len(cids)), count)
+}
+
+// Every connection the pool opens enforces foreign keys, so deleting a record
+// cascades to its modules whichever connection runs the delete.
+func TestSQLiteDSN_EnablesForeignKeysOnEveryConnection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dir.db")
+
+	for dsn, want := range map[string]int{path: 0, sqliteDSN(path): 1} {
+		conn, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+		require.NoError(t, err)
+
+		var enabled int
+		require.NoError(t, conn.Raw("PRAGMA foreign_keys").Scan(&enabled).Error)
+		assert.Equal(t, want, enabled, dsn)
+	}
+
+	assert.Equal(t, "file::memory:?cache=shared&_pragma=foreign_keys(1)", sqliteDSN("file::memory:?cache=shared"))
 }
