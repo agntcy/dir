@@ -113,6 +113,44 @@ func TestImportRecord_StoresARecordThatDoesNotDecode(t *testing.T) {
 	assert.Zero(t, db.addRecordCalls)
 }
 
+// A record with a module artifact that does not decode, such as artifact data
+// that is not base64, is refused: its artifact cannot be checked.
+func TestImportRecord_RefusesAnArtifactThatDoesNotDecode(t *testing.T) {
+	store := &mockStore{pushRef: &corev1.RecordRef{Cid: "cid-1"}}
+
+	record := &corev1.Record{Data: &structpb.Struct{Fields: map[string]*structpb.Value{
+		"schema_version": structpb.NewStringValue("1.2.0-dev"),
+		"name":           structpb.NewStringValue("bad-data"),
+		"version":        structpb.NewStringValue("1.0.0"),
+		"modules": structpb.NewListValue(&structpb.ListValue{Values: []*structpb.Value{
+			structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+				"name": structpb.NewStringValue("integration/mcp"),
+				"artifact": structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+					"digest": structpb.NewStringValue("sha256:" + hex.EncodeToString(make([]byte, sha256.Size))),
+					"data":   structpb.NewStringValue("not base64!"),
+				}}),
+			}}),
+		}}),
+	}}}
+	_, err := record.Decode()
+	require.Error(t, err)
+
+	_, err = New(store, &mockDB{}).ImportRecord(t.Context(), record)
+	require.Error(t, err)
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+	assert.Zero(t, store.pushCalls)
+}
+
+// An explicit empty artifact is refused: it names no payload.
+func TestImportRecord_RefusesAnEmptyArtifact(t *testing.T) {
+	store := &mockStore{pushRef: &corev1.RecordRef{Cid: "cid-1"}}
+
+	_, err := New(store, &mockDB{}).ImportRecord(t.Context(), artifactTestRecord(&typesv1.Descriptor{}))
+	require.ErrorIs(t, err, descriptor.ErrNoPayload)
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+	assert.Zero(t, store.pushCalls)
+}
+
 // dir-importer embeds an AI Catalog as the artifact's json, with the digest of
 // its json.Marshal form (transformer/catalog.go). Embedded json is not checked
 // against the digest, which names bytes a JSON value does not keep, so such a

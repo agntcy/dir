@@ -113,3 +113,29 @@ func TestAddRecord_BackfillsArtifactFields(t *testing.T) {
 	assert.Equal(t, artifact, modules[0].GetArtifact())
 	assert.Equal(t, artifact.Digest, modules[0].ArtifactDigest)
 }
+
+// An artifact that embeds an empty JSON object keeps it through storage, so
+// it still has a payload when read back.
+func TestAddRecord_KeepsAnEmptyJSONPayload(t *testing.T) {
+	db, err := New(testDB(t))
+	require.NoError(t, err)
+
+	const cid = "baeareiemptyjson"
+
+	artifact := &coretypes.ModuleArtifact{
+		MediaType: "application/json",
+		Digest:    "sha256:" + strings.Repeat("d", 64),
+		Size:      2,
+		JSON:      map[string]any{},
+	}
+	record := &recordFixture{cid: cid, name: "empty-json", version: "1.0.0", modules: []coretypes.Module{
+		&moduleFixture{id: 1, name: "integration/mcp", data: map[string]any{"name": "x"}, artifact: artifact},
+	}}
+	require.NoError(t, db.AddRecord(record))
+
+	var modules []Module
+	require.NoError(t, db.gormDB.Where("record_cid = ?", cid).Find(&modules).Error)
+	require.Len(t, modules, 1)
+	require.NotNil(t, modules[0].GetArtifact().JSON, "the empty JSON payload survives storage")
+	assert.Equal(t, artifact, modules[0].GetArtifact())
+}

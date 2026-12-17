@@ -87,8 +87,8 @@ func (v *v1Adapter) GetModules() []coretypes.Module {
 	return modules
 }
 
-// moduleArtifact copies a module's artifact descriptor. An absent or empty
-// descriptor is nil.
+// moduleArtifact copies a module's artifact descriptor. Only an absent
+// descriptor is nil: an empty one is kept, so validation refuses it.
 func moduleArtifact(descriptor *typesv1.Descriptor) *coretypes.ModuleArtifact {
 	if descriptor == nil {
 		return nil
@@ -103,11 +103,6 @@ func moduleArtifact(descriptor *typesv1.Descriptor) *coretypes.ModuleArtifact {
 	}
 	if payload := descriptor.GetJson(); payload != nil {
 		artifact.JSON = payload.AsMap()
-	}
-
-	if artifact.MediaType == "" && artifact.Digest == "" && artifact.Size == 0 &&
-		len(artifact.URLs) == 0 && len(artifact.Data) == 0 && artifact.JSON == nil {
-		return nil
 	}
 
 	return artifact

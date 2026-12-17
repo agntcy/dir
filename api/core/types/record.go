@@ -34,7 +34,7 @@ type ModuleArtifact struct {
 	Digest    string         `json:"digest,omitempty"`
 	Size      uint64         `json:"size,omitempty"`
 	URLs      []string       `json:"urls,omitempty"`
-	JSON      map[string]any `json:"json,omitempty"`
+	JSON      map[string]any `json:"json,omitzero"` // an embedded {} is kept
 	Data      []byte         `json:"data,omitempty"`
 }
 

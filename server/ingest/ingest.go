@@ -94,12 +94,16 @@ func New(store types.StoreAPI, db types.DatabaseAPI, opts ...Option) Ingestor {
 }
 
 func (i *ingestor) ImportRecord(ctx context.Context, record *corev1.Record) (*corev1.RecordRef, error) {
-	// A record that does not decode is left to the store, and is not indexed.
+	// A record that does not decode is left to the store, and is not indexed,
+	// unless it has a module artifact: that could not be checked, so it is refused.
 	recordData, decodeErr := record.Decode()
-	if decodeErr == nil {
+	switch {
+	case decodeErr == nil:
 		if err := validateArtifacts(recordData, i.options); err != nil {
 			return nil, grpcerr.Wrap(err, codes.InvalidArgument, "record has an invalid module artifact")
 		}
+	case hasModuleArtifact(record):
+		return nil, grpcerr.Wrap(decodeErr, codes.InvalidArgument, "record has a module artifact but does not decode")
 	}
 
 	// Push the record to the content store (source of truth).
@@ -244,4 +248,15 @@ func checkArtifactURL(rawURL string, httpsOnly bool) error {
 	}
 
 	return nil
+}
+
+// hasModuleArtifact reports whether any module of the record's data has an artifact.
+func hasModuleArtifact(record *corev1.Record) bool {
+	for _, module := range record.GetData().GetFields()["modules"].GetListValue().GetValues() {
+		if _, ok := module.GetStructValue().GetFields()["artifact"]; ok {
+			return true
+		}
+	}
+
+	return false
 }
