@@ -10,9 +10,17 @@ type CatalogFilters struct {
 	MediaTypeFilters []MediaTypeFilter
 	TagFilters       []TagFilter
 
+	// ArtifactDigests matches records with a module artifact of one of these
+	// digests, or an AI Catalog that lists one.
+	ArtifactDigests []string
+
 	// TrustContributor is not a filter: it names this Directory as the
 	// contributor of the entries' Trust Manifests.
 	TrustContributor string
+
+	// PublicURL is not a filter: under it, an entry links the nested catalog
+	// of a record with several artifacts instead of embedding it.
+	PublicURL string
 }
 
 type MediaTypeFilter struct {
@@ -70,6 +78,18 @@ func WithMediaTypeFilters(filters ...MediaTypeFilter) CatalogFilterOption {
 func WithTrustContributor(contributor string) CatalogFilterOption {
 	return func(cfg *CatalogFilters) {
 		cfg.TrustContributor = contributor
+	}
+}
+
+func WithArtifactDigests(digests ...string) CatalogFilterOption {
+	return func(cfg *CatalogFilters) {
+		cfg.ArtifactDigests = append(cfg.ArtifactDigests, digests...)
+	}
+}
+
+func WithPublicURL(publicURL string) CatalogFilterOption {
+	return func(cfg *CatalogFilters) {
+		cfg.PublicURL = publicURL
 	}
 }
 

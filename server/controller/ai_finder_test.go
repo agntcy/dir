@@ -595,7 +595,7 @@ func TestWellKnown(t *testing.T) {
 	assert.Equal(t, wellKnownSpecVersion, catalog.GetSpecVersion())
 	assert.Equal(t, wellKnownHostDisplayName, catalog.GetHost().GetDisplayName())
 	assert.Equal(t, "https://ai-catalog.example", catalog.GetHost().GetIdentifier())
-	require.Len(t, catalog.GetEntries(), 4)
+	require.Len(t, catalog.GetEntries(), 5)
 
 	expected := map[string]struct {
 		filter, identifier string
@@ -605,6 +605,7 @@ func TestWellKnown(t *testing.T) {
 		"MCP Servers":         {catalogv1.ProtocolMCPCardJsonMediaType, "urn:air:org.agntcy:catalog:mcp", []string{"mcp"}},
 		"Agent Skills":        {catalogv1.ProtocolAgentSkillsMdMediaType, "urn:air:org.agntcy:catalog:skill", []string{"skills"}},
 		"Agent Skill Bundles": {catalogv1.ProtocolAgentSkillsBundleMediaType, "urn:air:org.agntcy:catalog:skill-bundle", []string{"skills"}},
+		"AI Catalogs":         {catalogv1.CatalogMediaType, "urn:air:org.agntcy:catalog:ai-catalog", []string{"catalogs"}},
 	}
 
 	for _, entry := range catalog.GetEntries() {

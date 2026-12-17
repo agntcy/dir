@@ -541,3 +541,68 @@ func TestGetCatalogEntries_EntryScanManifests(t *testing.T) {
 	_, hasExtensions := values[2].GetStructValue().GetFields()["extensions"]
 	assert.False(t, hasExtensions, "an entry no scan targeted has no manifest")
 }
+
+// A digest search finds the record whose artifact has the digest, and the AI
+// Catalog record that lists it, also one indexed before entry digests were
+// kept, once it is added again.
+func TestGetCatalogEntries_ArtifactDigestFilter(t *testing.T) {
+	db := setupTestDB(t)
+
+	cardDigest := "sha256:" + strings.Repeat("a", 64)
+	other := "sha256:" + strings.Repeat("b", 64)
+
+	agent := catalogRecord("cid-digest-agent", "digest-agent", "2024-08-01T00:00:00Z", []coretypes.Module{
+		&catalogModuleFixture{
+			id: 1, name: translator.A2AModuleName, data: map[string]any{"url": "https://agent.example/a2a"},
+			artifact: &coretypes.ModuleArtifact{MediaType: catalogv1.ProtocolA2ACardJsonMediaType, Digest: cardDigest, Data: []byte(`{"name":"agent"}`)},
+		},
+	})
+	catalog := catalogRecord("cid-digest-catalog", "digest-catalog", "2024-08-02T00:00:00Z", []coretypes.Module{
+		&catalogModuleFixture{
+			id: 205, name: catalogv1.AICatalogModuleName,
+			data:     map[string]any{"spec_version": "1.0", "entry_digests": []any{cardDigest, cardDigest}},
+			artifact: &coretypes.ModuleArtifact{JSON: map[string]any{"specVersion": "1.0", "entries": []any{}}},
+		},
+	})
+
+	require.NoError(t, db.AddRecord(agent))
+	require.NoError(t, db.AddRecord(catalog))
+	require.NoError(t, db.AddRecord(a2aRecord))
+
+	names := func(digests ...string) []string {
+		entries, _, err := db.GetCatalogEntries(types.WithArtifactDigests(digests...))
+		require.NoError(t, err)
+
+		out := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			out = append(out, entry.GetDisplayName())
+		}
+
+		return out
+	}
+
+	assert.ElementsMatch(t, []string{"digest-agent", "digest-catalog"}, names(cardDigest))
+	assert.Empty(t, names(other))
+
+	count, err := db.CountCatalogEntries(types.WithArtifactDigests(cardDigest))
+	require.NoError(t, err)
+	assert.Equal(t, uint32(2), count)
+
+	// Adding the record again leaves one row per distinct digest.
+	require.NoError(t, db.AddRecord(catalog))
+	assert.ElementsMatch(t, []string{"digest-agent", "digest-catalog"}, names(cardDigest))
+}
+
+// Under a public URL, a record with several artifacts links its nested
+// catalog at its ai-catalog export instead of embedding it.
+func TestGetCatalogEntries_PublicURLLinksTheNestedCatalog(t *testing.T) {
+	db := setupTestDB(t)
+	require.NoError(t, db.AddRecord(containerRecord))
+
+	entries, _, err := db.GetCatalogEntries(types.WithPublicURL("https://dir.example/"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, catalogv1.CatalogMediaType, entries[0].GetType())
+	assert.Equal(t, "https://dir.example/v1/agents/cid-both/export?format=ai-catalog", entries[0].GetUrl())
+	assert.Nil(t, entries[0].GetData())
+}

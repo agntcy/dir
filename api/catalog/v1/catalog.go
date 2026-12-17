@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ const (
 
 	// Protocol-specific media types supported by AI Catalog.
 	ProtocolA2ACardJsonMediaType       = "application/a2a-agent-card+json"
+	ProtocolMCPServerJsonMediaType     = "application/mcp-server+json"
 	ProtocolMCPCardJsonMediaType       = "application/mcp-server-card+json"
 	ProtocolAgentSkillsMdMediaType     = "application/agent-skills+md"
 	ProtocolAgentSkillsBundleMediaType = "application/agent-skills+gzip"
@@ -124,9 +126,18 @@ type convertOptions struct {
 	entryScanResults []EntryScanResult
 	usageMetrics     UsageMetricsData
 	trustStatus      *TrustStatus
+	publicURL        string
 }
 
 type ConvertOption func(*convertOptions)
+
+// WithPublicURL links the nested catalog of a record with several artifacts,
+// at the record's ai-catalog export under publicURL, instead of embedding it.
+func WithPublicURL(publicURL string) ConvertOption {
+	return func(opts *convertOptions) {
+		opts.publicURL = strings.TrimRight(publicURL, "/")
+	}
+}
 
 func WithSignatures(signatures []coretypes.ObjectSignature) ConvertOption {
 	return func(opts *convertOptions) {
@@ -314,6 +325,12 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		},
 		TrustManifests: trustManifests,
 	}
+	// The record's ai-catalog export serves the same nested catalog. The link
+	// has no digest: the export is built when it is read.
+	if options.publicURL != "" {
+		containerEntry.Artifact = &CatalogEntry_Url{Url: NestedCatalogURL(options.publicURL, recordCid)}
+	}
+
 	injectScanManifest(containerEntry, options.scanReports)
 	injectUsageMetrics(containerEntry, options.usageMetrics)
 	injectTrustStatus(containerEntry, options.trustStatus)
@@ -597,6 +614,23 @@ func catalogURN(cid, suffix string) string {
 	}
 
 	return base + ":" + suffix
+}
+
+// NestedCatalogURL is the URL of the nested catalog of a record with several
+// artifacts: its ai-catalog export under publicURL.
+func NestedCatalogURL(publicURL, cid string) string {
+	return strings.TrimRight(publicURL, "/") + "/v1/agents/" + url.PathEscape(cid) + "/export?format=ai-catalog"
+}
+
+// CIDFromIdentifier returns the CID of the record a Directory entry
+// identifier names, for its own entry or a nested one.
+func CIDFromIdentifier(identifier string) (string, bool) {
+	rest, ok := strings.CutPrefix(identifier, fmt.Sprintf("urn:air:%s:cid:", CatalogHostURN))
+	if cid, _, _ := strings.Cut(rest, ":"); ok && cid != "" {
+		return cid, true
+	}
+
+	return "", false
 }
 
 func GetCatalogUrnFor(values ...string) string {

@@ -6,12 +6,14 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	"github.com/agntcy/dir/server/types"
+	"github.com/agntcy/oasf-sdk/pkg/descriptor"
 	"github.com/agntcy/oasf-sdk/pkg/translator"
 )
 
@@ -19,7 +21,7 @@ import (
 //
 //	filter = clause { WS+ "AND" WS+ clause } ;
 //	clause = field "=" value ;
-//	field  = "displayName" | "type" | "publisherId" | "createdAfter" | "updatedAfter" | "verified" | "trusted" | "safe" | "tags" ;
+//	field  = "displayName" | "identifier" | "type" | "digest" | "publisherId" | "createdAfter" | "updatedAfter" | "verified" | "trusted" | "safe" | "tags" ;
 //	value  = token { "," token } ;
 //	token  = unquoted_token | quoted_string ;
 //
@@ -32,7 +34,9 @@ const filterMaxLen = 2048
 // agentFilter is the parsed representation of the ListAgents filter query.
 type agentFilter struct {
 	DisplayName  string
+	Identifiers  []string
 	Types        []string
+	Digests      []string
 	PublisherIDs []string
 	CreatedAfter time.Time
 	UpdatedAfter time.Time
@@ -48,7 +52,7 @@ func mediaTypeFilterForType(mediaType string) *types.MediaTypeFilter {
 		return &types.MediaTypeFilter{ModuleName: catalogv1.AICatalogModuleName}
 	case catalogv1.ProtocolA2ACardJsonMediaType:
 		return &types.MediaTypeFilter{ModuleName: translator.A2AModuleName}
-	case catalogv1.ProtocolMCPCardJsonMediaType:
+	case catalogv1.ProtocolMCPCardJsonMediaType, catalogv1.ProtocolMCPServerJsonMediaType:
 		return &types.MediaTypeFilter{ModuleName: translator.MCPModuleName}
 	case catalogv1.ProtocolAgentSkillsMdMediaType:
 		return &types.MediaTypeFilter{
@@ -145,7 +149,8 @@ func parseAgentFilter(input string) (agentFilter, error) {
 
 // buildCatalogFilterOptions translates a parsed filter, order, and paging into
 // catalog filter options. The bool is false when type= was set but no requested
-// media type maps to an indexed module (zero rows).
+// media type maps to an indexed module, or identifier= names no record (zero
+// rows).
 //
 //nolint:cyclop
 func buildCatalogFilterOptions(f agentFilter, order []orderByClause, pageSize, offset int) ([]types.CatalogQueryOption, bool) {
@@ -156,6 +161,26 @@ func buildCatalogFilterOptions(f agentFilter, order []orderByClause, pageSize, o
 
 	if f.DisplayName != "" {
 		opts = append(opts, types.WithNames("*"+f.DisplayName+"*"))
+	}
+
+	if len(f.Identifiers) > 0 {
+		cids := make([]string, 0, len(f.Identifiers))
+
+		for _, identifier := range f.Identifiers {
+			if cid, ok := catalogv1.CIDFromIdentifier(identifier); ok {
+				cids = append(cids, cid)
+			}
+		}
+
+		if len(cids) == 0 {
+			return nil, false
+		}
+
+		opts = append(opts, types.WithCIDs(cids...))
+	}
+
+	if len(f.Digests) > 0 {
+		opts = append(opts, types.WithArtifactDigests(f.Digests...))
 	}
 
 	if len(f.Types) > 0 {
@@ -393,8 +418,22 @@ func applyClause(out *agentFilter, field string, values []string) error {
 
 		return nil
 
+	case "identifier":
+		out.Identifiers = values
+
+		return nil
+
 	case "type":
 		out.Types = values
+
+		return nil
+
+	case "digest":
+		if i := slices.IndexFunc(values, func(d string) bool { return !descriptor.ValidDigest(d) }); i >= 0 {
+			return fmt.Errorf("filter field %q: invalid digest %q (expected algorithm:hex, e.g. sha256:...)", field, values[i])
+		}
+
+		out.Digests = values
 
 		return nil
 
@@ -466,7 +505,7 @@ func applyClause(out *agentFilter, field string, values []string) error {
 		return nil
 
 	default:
-		return fmt.Errorf("unknown filter field %q (allowed: displayName, type, publisherId, createdAfter, updatedAfter, verified, trusted, safe, tags)", field)
+		return fmt.Errorf("unknown filter field %q (allowed: displayName, identifier, type, digest, publisherId, createdAfter, updatedAfter, verified, trusted, safe, tags)", field)
 	}
 }
 

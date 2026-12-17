@@ -905,3 +905,18 @@ func TestRecordToCatalog_NoExtensionsWhenOptionsEmpty(t *testing.T) {
 
 	assert.Empty(t, entry.GetExtensions())
 }
+
+func TestCIDFromIdentifier(t *testing.T) {
+	t.Parallel()
+
+	for identifier, want := range map[string]string{
+		"urn:air:org.agntcy:cid:baeare123":       "baeare123",
+		"urn:air:org.agntcy:cid:baeare123:a2a-0": "baeare123",
+		"urn:air:labs.example.com:agent:travel":  "",
+		"urn:air:org.agntcy:cid:":                "",
+	} {
+		cid, ok := CIDFromIdentifier(identifier)
+		assert.Equal(t, want, cid, identifier)
+		assert.Equal(t, want != "", ok, identifier)
+	}
+}
