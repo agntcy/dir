@@ -3,6 +3,8 @@
 
 package install
 
+import "github.com/agntcy/dir/cli/internal/artifactfetch"
+
 // options holds the shared flags for the install subcommands.
 //
 // Every field here must be bound to a flag. The local e2e suite runs dirctl
@@ -15,4 +17,6 @@ type options struct {
 	dryRun  bool
 	yes     bool
 	pin     bool
+
+	artifacts artifactfetch.Options
 }
