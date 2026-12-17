@@ -1171,7 +1171,7 @@ Fetch and import records from registries or local sources.
 | `mcp-registry` | HTTP MCP registry (e.g. v0.1 list API) | `--url` |
 | `mcp` | Local JSON (one server or array) | `--file-path` |
 | `a2a` | Local A2A AgentCard JSON | `--file-path` |
-| `agent-skill` | Local Agent Skills directory with `SKILL.md` | `--file-path` |
+| `agent-skill` | Local Agent Skills directory with `SKILL.md`, a `SKILL.md` file, or a skill bundle (`.tar.gz`, `.tgz`, `.gzip`) | `--file-path` |
 | `ai-catalog` | Local AI Catalog JSON, or a directory of `*.json` files | `--file-path` |
 | `oasf` | Local OASF records, for example `--dry-run` output | `--file-path` |
 

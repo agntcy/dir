@@ -50,7 +50,7 @@ Directory does not fetch linked payloads when it stores a record. The clients th
 ```bash
 dirctl import --type=a2a --file-path=./agent-card.json
 dirctl import --type=mcp --file-path=./server.json
-dirctl import --type=agent-skill --file-path=./my-skill
+dirctl import --type=agent-skill --file-path=./my-skill      # or ./SKILL.md, or ./skill.gzip
 dirctl import --type=ai-catalog --file-path=./ai-catalog.json
 ```
 

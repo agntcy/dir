@@ -45,7 +45,9 @@ Import kinds (--type):
   mcp            Local JSON: one MCP server object or a JSON array, or a directory of such files (--file-path)
   mcp-registry   HTTP MCP registry, e.g. v0.1 list API (--url)
   a2a            Local JSON: one A2A AgentCard or an array of cards, or a directory of such files (--file-path)
-  agent-skill    Local directory: one Agent Skills folder containing SKILL.md (--file-path); see https://agentskills.io/specification
+  agent-skill    Local Agent Skill (--file-path): a folder containing SKILL.md, a SKILL.md file, or a gzip tar
+                 skill bundle (.tar.gz, .tgz, .gzip) with SKILL.md at its root, as 'dirctl export --format
+                 agent-skill' writes them; see https://agentskills.io/specification
   ai-catalog     Local JSON: one AI Catalog document, or a directory of such files (--file-path); each document becomes
                  one record that stores it as published
   oasf           Local JSON: records already in OASF format, or a directory of such files (--file-path); re-imports --dry-run output
@@ -67,6 +69,8 @@ Examples:
   dirctl import --type=a2a --file-path=./agent.json
   dirctl import --type=a2a --file-path=./agent-cards/
   dirctl import --type=agent-skill --file-path=./my-skill
+  dirctl import --type=agent-skill --file-path=./SKILL.md
+  dirctl import --type=agent-skill --file-path=./skill.gzip
   dirctl import --type=ai-catalog --file-path=./ai-catalog.json
 
   dirctl import --type=mcp-registry --url=https://registry.modelcontextprotocol.io/v0.1 --sign --key=./cosign.key
@@ -141,6 +145,13 @@ func runImport(cmd *cobra.Command) error {
 	if err := checkMCPServerInstalled(opts.Enricher); err != nil {
 		return err
 	}
+
+	// A SKILL.md or skill bundle file is read as a skill directory.
+	cleanup, err := stageSkillInput(&opts.Config)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 
 	impClient := importerClient(c, opts)
 

@@ -59,7 +59,7 @@ for configuration details and YAML examples for each method.
 | `mcp-registry` | [Model Context Protocol registry v0.1](https://github.com/modelcontextprotocol/registry) | `--url` |
 | `mcp` | Local MCP server JSON | `--file-path` |
 | `a2a` | Local A2A AgentCard JSON | `--file-path` |
-| `agent-skill` | Local Agent Skills directory with `SKILL.md` | `--file-path` |
+| `agent-skill` | Local Agent Skills directory with `SKILL.md`, a `SKILL.md` file, or a gzip tar skill bundle (`.tar.gz`, `.tgz`, `.gzip`), as `dirctl export --format agent-skill` writes them | `--file-path` |
 | `ai-catalog` | Local AI Catalog document, or a directory of them; each becomes one record that stores it as published | `--file-path` |
 | `oasf` | Local OASF records, for example `--dry-run` output | `--file-path` |
 
