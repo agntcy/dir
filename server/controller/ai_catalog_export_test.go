@@ -84,18 +84,16 @@ func TestExportAgent_AICatalog(t *testing.T) {
 	})
 }
 
-func TestParseAgentFilter_IdentifierAndDigest(t *testing.T) {
+func TestParseAgentFilter_Digest(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("ab", 32)
 
-	f, err := parseAgentFilter("identifier=urn:air:dir.example:org.agntcy/ref/baeare1:a2a AND digest=" + digest)
+	f, err := parseAgentFilter("digest=" + digest)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"urn:air:dir.example:org.agntcy/ref/baeare1:a2a"}, f.Identifiers)
 	assert.Equal(t, []string{digest}, f.Digests)
 
 	_, err = parseAgentFilter("digest=abc")
 	require.ErrorContains(t, err, "invalid digest")
 
-	// An identifier that names no Directory record matches nothing.
-	_, ok := buildCatalogFilterOptions(agentFilter{Identifiers: []string{"urn:air:labs.example.com:agent:travel"}}, nil, 10, 0)
-	assert.False(t, ok)
+	_, err = parseAgentFilter("identifier=urn:air:dir.example:org.agntcy/ref/baeare1:a2a")
+	require.ErrorContains(t, err, "unknown filter field")
 }
