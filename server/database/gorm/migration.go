@@ -97,7 +97,6 @@ func (db *DB) migrate() error {
 		PolicyBackfill{},
 		RecordUsageMetrics{},
 		IdentityClaim{},
-		EntryDigest{},
 	); err != nil {
 		return fmt.Errorf("failed to migrate object schema: %w", err)
 	}
