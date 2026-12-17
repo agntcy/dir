@@ -26,6 +26,7 @@ Directory offers the following local deployment modes with different trade-offs:
 | Linux | amd64 | Supported | |
 | Linux | arm64 | Supported | |
 | Windows | amd64 | Experimental | Binary is available from [GitHub Releases](https://github.com/agntcy/dir/releases). Docker Compose or WSL2 are recommended alternatives if you encounter issues. |
+| Windows | arm64 | Experimental | Binary is available from [GitHub Releases](https://github.com/agntcy/dir/releases) (from the first release that ships it). Only the CLI is smoke-tested on this platform. |
 
 ### Docker Compose
 

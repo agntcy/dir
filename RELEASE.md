@@ -128,7 +128,7 @@ Publishing the release also starts the `Post Release` workflow, which pushes the
 
 ### Publish to WinGet
 
-The release workflow attaches `dirctl-v1.3.0-windows-amd64.zip` (`dirctl.exe` and `LICENSE.md`) to the release. When a stable release is published, `Post Release` renders the `AGNTCY.dirctl` manifests from that zip, validates them on a Windows runner (`winget validate`, then an install from the local manifests and `dirctl version`) and pushes them to the `agntcy/winget-pkgs` fork. Prereleases are skipped.
+The release workflow attaches `dirctl-v1.3.0-windows-amd64.zip` and `dirctl-v1.3.0-windows-arm64.zip` (each with `dirctl.exe` and `LICENSE.md`) to the release. When a stable release is published, `Post Release` renders the `AGNTCY.dirctl` manifests from that zip, validates them on a Windows runner (`winget validate`, then an install from the local manifests and `dirctl version`) and pushes them to the `agntcy/winget-pkgs` fork. Prereleases are skipped.
 
 The manifest links the privacy policy at the release tag (`cli/PRIVACY.md`), because `dirctl` handles credentials and WinGet asks for one. The workflow stops if the tag does not contain the file. Update the policy in the same pull request as any change to what `dirctl` reads, writes or sends.
 
