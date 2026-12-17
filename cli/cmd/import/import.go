@@ -47,7 +47,7 @@ Import kinds (--type):
   a2a            Local JSON: one A2A AgentCard or an array of cards, or a directory of such files (--file-path)
   agent-skill    Local directory: one Agent Skills folder containing SKILL.md (--file-path); see https://agentskills.io/specification
   ai-catalog     Local JSON: one AI Catalog document, or a directory of such files (--file-path); each document becomes
-                 one record that stores it as published. This Directory's own AI Catalog is refused
+                 one record that stores it as published
   oasf           Local JSON: records already in OASF format, or a directory of such files (--file-path); re-imports --dry-run output
 
 For mcp, a2a, ai-catalog and oasf, --file-path may be a directory, in which case every
@@ -139,10 +139,6 @@ func runImport(cmd *cobra.Command) error {
 	}
 
 	if err := checkMCPServerInstalled(opts.Enricher); err != nil {
-		return err
-	}
-
-	if err := refuseOwnCatalog(cmd.Context(), c.AIFinder(), &opts.Config); err != nil {
 		return err
 	}
 
