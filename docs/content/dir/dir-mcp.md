@@ -33,25 +33,55 @@ The plugin is not in a central store. Add the
 [`agntcy/dir-mcp`](https://github.com/agntcy/dir-mcp) repository as a marketplace source,
 then install the plugin.
 
-#### Cursor
+There is no `agntcy-dir` plugin for Gemini CLI or Codex CLI. For these clients, add the
+MCP server to the client's configuration file. It does not include the skills and rules.
 
-1. Open the **Plugins** panel from the command palette (**Open Plugins**).
-2. Select **Browse Marketplace**, then **Add Marketplace**, then **Import from GitHub**.
-3. Enter `github.com/agntcy/dir-mcp`.
-4. In the new marketplace, install `agntcy-dir`.
+=== "Cursor"
 
-#### Claude Code
+    1. Open the **Plugins** panel from the command palette (**Open Plugins**).
+    2. Select **Browse Marketplace**, then **Add Marketplace**, then **Import from GitHub**.
+    3. Enter `github.com/agntcy/dir-mcp`.
+    4. In the new marketplace, install `agntcy-dir`.
 
-Run these commands in a terminal:
+=== "Claude Code"
 
-```bash
-claude plugin marketplace add https://github.com/agntcy/dir-mcp
-claude plugin install agntcy-dir@agntcy-dir-mcp
-```
+    Run these commands in a terminal:
 
-You can also use the UI. Add `agntcy/dir-mcp` in the **Manage plugins** panel, then install
-`agntcy-dir` from the **Plugins** tab. The Claude desktop app has the same marketplace in its
-plugin browser.
+    ```bash
+    claude plugin marketplace add https://github.com/agntcy/dir-mcp
+    claude plugin install agntcy-dir@agntcy-dir-mcp
+    ```
+
+    You can also use the UI. Add `agntcy/dir-mcp` in the **Manage plugins** panel, then install
+    `agntcy-dir` from the **Plugins** tab. The Claude desktop app has the same marketplace in its
+    plugin browser.
+
+=== "Gemini CLI"
+
+    Add the server to `~/.gemini/settings.json`. For one project, use
+    `.gemini/settings.json` in the project root.
+
+    ```json
+    {
+      "mcpServers": {
+        "dir-mcp-server": {
+          "command": "npx",
+          "args": ["-y", "@agntcy/dir-mcp"]
+        }
+      }
+    }
+    ```
+
+=== "Codex CLI"
+
+    Add the server to `~/.codex/config.toml`. Codex reads MCP servers from this
+    global file only.
+
+    ```toml
+    [mcp_servers.dir-mcp-server]
+    command = "npx"
+    args = ["-y", "@agntcy/dir-mcp"]
+    ```
 
 On first run, the plugin downloads the server binary and a `dirctl` binary. The plugin
 reads the Directory server settings from `dirctl` contexts in `~/.config/dirctl/config.yaml`.
