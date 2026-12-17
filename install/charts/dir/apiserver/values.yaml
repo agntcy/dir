@@ -202,6 +202,11 @@ config:
       # username: ""
       # password: ""
 
+  # Ingest configuration (checks a record passes on push and autosync)
+  ingest:
+    # Accept only https URLs in module artifacts, instead of http and https.
+    https_only: false
+
   # Events configuration
   events:
     # Channel buffer size per subscriber
@@ -951,6 +956,9 @@ reconciler:
       orphan_sweep:
         enabled: true
         interval: "1h"
+      # Index only records whose module artifact URLs are https, as
+      # config.ingest.https_only does on push.
+      https_only: false
 
     # Signature task configuration
     signature:

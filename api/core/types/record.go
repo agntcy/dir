@@ -24,13 +24,18 @@ type Record interface {
 	GetModules() []Module
 }
 
-// ModuleArtifact is the OASF module descriptor payload used when a catalog
-// entry is the artifact itself. JSON is descriptor.json, Data is the decoded
-// descriptor.data bytes, and URLs are descriptor.urls.
+// ModuleArtifact is a module's OASF artifact descriptor, which embeds the
+// module's payload (Data or JSON), links it (URLs), or both. MediaType, Digest
+// and Size are descriptor.media_type, descriptor.digest and descriptor.size,
+// JSON is descriptor.json, Data is the decoded descriptor.data bytes, and URLs
+// are descriptor.urls.
 type ModuleArtifact struct {
-	URLs []string       `json:"urls,omitempty"`
-	JSON map[string]any `json:"json,omitempty"`
-	Data []byte         `json:"data,omitempty"`
+	MediaType string         `json:"media_type,omitempty"`
+	Digest    string         `json:"digest,omitempty"`
+	Size      uint64         `json:"size,omitempty"`
+	URLs      []string       `json:"urls,omitempty"`
+	JSON      map[string]any `json:"json,omitempty"`
+	Data      []byte         `json:"data,omitempty"`
 }
 
 // Module defines the necessary data for a module.

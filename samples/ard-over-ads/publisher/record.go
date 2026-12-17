@@ -5,8 +5,6 @@
 package publisher
 
 import (
-	"encoding/base64"
-
 	oasftypesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	adscorev1 "github.com/agntcy/dir/api/core/v1"
@@ -49,7 +47,7 @@ var AgentRecord = adscorev1.New(&oasftypesv1.Record{
 				MediaType: catalogv1.ProtocolAgentSkillsMdMediaType,
 				Size:      uint64(len(AgentSkill)),
 				Digest:    ocidigest.FromString(AgentSkill).String(),
-				Data:      []byte(base64.StdEncoding.EncodeToString([]byte(AgentSkill))),
+				Data:      []byte(AgentSkill),
 			},
 		},
 	},
