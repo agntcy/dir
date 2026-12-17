@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **API**: **BREAKING**: AI Catalog entries carry spec 0.9's `trustManifests` instead of `trustManifest`. The Directory is each manifest's `contributor`, under its catalogs' `host.identifier`, with one manifest per signer whose signature it verified; the signer, and for a keyless signature its OIDC issuer, are in the manifest's `org.agntcy.dir.security.v1.Signer` extension. `Attestation.size` is a JSON number instead of a string, signatures that failed verification are no longer listed, and inline entries carry a `digest`, the SHA-256 of their JCS-canonical data (#2625)
 - **Routing**: The DHT and GossipSub republish tasks now run separately. `routing.republish_interval` still sets the interval for both, and its default is now 22h (was 36h). Provider records and remote labels are kept for 48h. `routing.gossipsub.republish_interval` can set a different interval for GossipSub only, and `routing.gossipsub.republish_delay` (default 5ms) sets the pause between two records in a GossipSub round (#2503)
 
+### Fixed
+- **Server**: SQLite enables foreign keys on every pooled connection, not only the first. On the others, deleting a record did not cascade to its modules, skills and locators, and a record pushed again after a delete listed each module twice (#2641)
+
 ## [v1.9.2] - 2026-11-25
 
 ### Added

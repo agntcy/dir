@@ -75,6 +75,20 @@ func isMemoryDSN(path string) bool {
 	return path == ":memory:" || strings.HasPrefix(path, "file::memory:")
 }
 
+// sqliteDSN turns on foreign keys for every connection the pool opens. SQLite
+// keeps them per connection, so a PRAGMA run once covers one connection only;
+// on the others, deleting a record would not cascade to its modules, skills
+// and locators, and a record pushed again after a delete would list each
+// module twice.
+func sqliteDSN(path string) string {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+
+	return path + sep + "_pragma=foreign_keys(1)"
+}
+
 // newSQLite creates a new database connection using the pure-Go SQLite driver.
 func newSQLite(cfg config.SQLiteConfig) (*gormdb.DB, error) {
 	path := cfg.Path
@@ -86,7 +100,7 @@ func newSQLite(cfg config.SQLiteConfig) (*gormdb.DB, error) {
 		path = config.EnsureFilePath(path)
 	}
 
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{
+	db, err := gorm.Open(sqlite.Open(sqliteDSN(path)), &gorm.Config{
 		Logger: newCustomLogger(),
 	})
 	if err != nil {
