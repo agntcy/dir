@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { CatalogEntry } from '#lib/types.ts';
-	import { extractEntryTypes, extractShortTag, getTrustStatus, getScanManifest, getEntryScanManifest, getUsageMetrics, formatDownloads, extractCid, exportFormatForType, extractEntryName, extractEntryVersion } from '#lib/utils.ts';
+	import { fetchEntryDocument } from '#lib/api.ts';
+	import { extractEntryTypes, extractShortTag, getTrustStatus, getScanManifest, getEntryScanManifest, getUsageMetrics, formatDownloads, entryDownloadHref, exportFormatForType, extractEntryName, extractEntryVersion, readEntryDocument } from '#lib/utils.ts';
 	import MediaTypeBadge from './MediaTypeBadge.svelte';
 	import ScanBadge from './ScanBadge.svelte';
 	import TrustedBadge from './TrustedBadge.svelte';
@@ -17,9 +18,26 @@
 	let trustStatus = $derived(getTrustStatus(aicard));
 	let scanManifest = $derived(getScanManifest(aicard));
 	let tags = $derived(aicard.tags || []);
-	let cid = $derived(extractCid(aicard.identifier));
-	let entries = $derived(aicard.data?.entries || []);
-	let isSingleModule = $derived(!entries.length && aicard.type !== 'application/ai-catalog+json');
+	let isCatalog = $derived(aicard.type === 'application/ai-catalog+json');
+	// An entry without data links its document: fetch it to show it and, for a
+	// nested catalog, to list its entries. A skill bundle is an archive, so only
+	// its link and digest are shown.
+	let docUrl = $derived(!aicard.data && aicard.url && !aicard.type.endsWith('+gzip') ? aicard.url : '');
+	let fetched = $state<{ url: string; text?: string; error?: string }>();
+	let doc = $derived(fetched?.url === docUrl ? fetched : undefined);
+	let shown = $derived(doc?.text !== undefined ? readEntryDocument(doc.text) : undefined);
+	$effect(() => {
+		const url = docUrl;
+		if (!url) return;
+		const ctrl = new AbortController();
+		fetchEntryDocument(url, ctrl.signal).then(
+			(text) => { fetched = { url, text }; },
+			(e) => { if (!ctrl.signal.aborted) fetched = { url, error: e instanceof Error ? e.message : String(e) }; }
+		);
+		return () => ctrl.abort();
+	});
+	let entries = $derived(aicard.data?.entries || (isCatalog && shown?.entries) || []);
+	let isSingleModule = $derived(!entries.length && !isCatalog);
 	// Hidden when nothing on the record was scanned, where every entry would
 	// only read "Not scanned".
 	let showEntryScans = $derived(!!scanManifest || entries.some((e) => getEntryScanManifest(e)));
@@ -113,6 +131,7 @@
 						{#each entries as entry}
 							{@const entryScan = getEntryScanManifest(entry)}
 							{@const exp = exportFormatForType(entry.type || '')}
+							{@const href = entryDownloadHref(entry)}
 							{@const name = extractEntryName(entry)}
 							{@const version = extractEntryVersion(entry)}
 							{@const filename = name.replace(/[^a-z0-9_-]/gi, '_') + '.' + exp.ext}
@@ -130,11 +149,13 @@
 									</td>
 								{/if}
 									<td class="py-2 text-right">
-										<a href="/v1/agents/{encodeURIComponent(cid)}/export?format={exp.format}" download={filename}
-											class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-brand-600 bg-brand-200 rounded hover:bg-brand-300 transition">
-											<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-											{exp.label}
-										</a>
+										{#if href}
+											<a {href} download={filename} target="_blank" rel="noopener noreferrer"
+												class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-brand-600 bg-brand-200 rounded hover:bg-brand-300 transition">
+												<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+												{exp.label}
+											</a>
+										{/if}
 									</td>
 								</tr>
 							{/each}
@@ -160,7 +181,7 @@
 								<td class="py-2 pr-3 text-sm text-ink-medium">{version}</td>
 								<td class="py-2 pr-3"><MediaTypeBadge type={aicard.type} /></td>
 								<td class="py-2 text-right">
-									<a href="/v1/agents/{encodeURIComponent(cid)}/export?format={exp.format}" download={filename}
+									<a href={entryDownloadHref(aicard)} download={filename} target="_blank" rel="noopener noreferrer"
 										class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-brand-600 bg-brand-200 rounded hover:bg-brand-300 transition">
 										<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
 										{exp.label}
@@ -170,7 +191,7 @@
 						</tbody>
 					</table>
 				{:else}
-					<span class="text-sm text-ink-weak">No entries</span>
+					<span class="text-sm text-ink-weak">{isCatalog && docUrl && !doc ? 'Loading…' : 'No entries'}</span>
 				{/if}
 			</div>
 
@@ -255,6 +276,24 @@
 							</div>
 						{/each}
 					</div>
+				</div>
+			{/if}
+
+			<!-- Linked document -->
+			{#if aicard.url && !aicard.data}
+				<div>
+					<span class="font-semibold text-ink-strong text-sm mb-2 block">Document</span>
+					<div class="text-xs space-y-1 mb-2">
+						<a href={aicard.url} target="_blank" rel="noopener noreferrer" class="block text-brand-600 hover:underline break-all">{aicard.url}</a>
+						{#if aicard.digest}
+							<p class="text-ink-medium break-all">Digest <span class="font-mono select-all">{aicard.digest}</span></p>
+						{/if}
+					</div>
+					{#if shown}
+						<pre class="bg-gray-900 text-gray-100 rounded-lg p-4 text-xs overflow-x-auto max-h-64 overflow-y-auto"><code>{shown.text}</code></pre>
+					{:else if doc?.error}
+						<p class="text-sm text-ink-weak">Could not load the document: {doc.error}</p>
+					{/if}
 				</div>
 			{/if}
 

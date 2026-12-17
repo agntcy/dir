@@ -7,6 +7,7 @@ import {
 	ExtractorUnavailableError,
 	buildAICardFilterQuery,
 	extractTaxonomy,
+	fetchEntryDocument,
 	suggestTagsFromExtraction
 } from './api';
 import type { CatalogTag, ExtractTaxonomyResponse } from './types';
@@ -233,5 +234,25 @@ describe('extractTaxonomy', () => {
 		expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
 			text: 'customer support'
 		});
+	});
+});
+
+describe('fetchEntryDocument', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('returns the document at the url as text', async () => {
+		const fetchMock = vi.fn(() => Promise.resolve(new Response('# Weather\n')));
+		vi.stubGlobal('fetch', fetchMock);
+
+		await expect(fetchEntryDocument('/v1/agents/bafy/export?format=agent-skill')).resolves.toBe('# Weather\n');
+		expect(fetchMock).toHaveBeenCalledWith('/v1/agents/bafy/export?format=agent-skill', { signal: undefined });
+	});
+
+	it('fails on an error status', async () => {
+		vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 404, statusText: 'Not Found' })));
+
+		await expect(fetchEntryDocument('/v1/agents/bafy/export?format=a2a')).rejects.toThrow('HTTP 404: Not Found');
 	});
 });

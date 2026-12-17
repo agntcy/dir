@@ -38,7 +38,8 @@ type SkillConfig struct {
 	ProcessTimeout time.Duration
 
 	// DisableURLFetch turns off fetching the skills AI Catalog entries point
-	// to by url, leaving only the skills the record carries.
+	// to by url and the skill the agentskills module's artifact links to,
+	// leaving only the skills the record carries.
 	DisableURLFetch bool
 
 	// AllowPrivateEndpoints and AllowInsecureTransport apply the MCP endpoint
@@ -75,22 +76,27 @@ func (r *SkillRunner) Name() string { return "skill" }
 
 // Run scans every skill in the record: the agentskills module's bundle, each
 // inline skill entry of an AI Catalog module, and each skill an entry points
-// to by url. Each skill is extracted to a temporary directory and scanned with
+// to by url. A module skill its artifact only links to is fetched first. Each
+// skill is extracted to a temporary directory and scanned with
 // `skill-scanner scan`.
 //
 // A fetched SKILL.md is only the skill's instructions, not the files it
 // bundles, so its entry also gets a skipped invocation saying so, and the scan
 // reads as partial. A skill that cannot be fetched is a skipped invocation for
-// its entry.
+// its module or entry.
 func (r *SkillRunner) Run(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult, error) {
-	artifacts := locateSkillArtifacts(record)
-
 	var unusable []*ScanResult
+
+	if !r.cfg.DisableURLFetch {
+		record, unusable = embedLinkedArtifact(ctx, r.fetch, record, agentSkillsModuleName, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport)
+	}
+
+	artifacts := locateSkillArtifacts(record)
 
 	if !r.cfg.DisableURLFetch {
 		fetched, skipped := r.fetchSkillReferences(ctx, recordCatalogReferences(record, skillEntryTypes...))
 		artifacts = append(artifacts, fetched...)
-		unusable = skipped
+		unusable = append(unusable, skipped...)
 	}
 
 	if len(artifacts) == 0 {

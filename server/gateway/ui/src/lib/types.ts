@@ -90,6 +90,9 @@ export interface CatalogEntry {
 	identifier: string;
 	displayName: string;
 	type: string;
+	/** Set instead of data when the entry links its document; digest is then the document's. */
+	url?: string;
+	digest?: string;
 	data?: EntryData;
 	version?: string;
 	description?: string;
@@ -109,6 +112,8 @@ export interface SubEntry {
 	identifier?: string;
 	displayName?: string;
 	type?: string;
+	url?: string;
+	digest?: string;
 	version?: string;
 	data?: Record<string, unknown>;
 	extensions?: Record<string, unknown>;

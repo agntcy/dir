@@ -226,3 +226,10 @@ export async function fetchAICardsPage(
 		totalCount: data.totalCount ?? 0,
 	};
 }
+
+/** The document an entry links at its url, as text. */
+export async function fetchEntryDocument(url: string, signal?: AbortSignal): Promise<string> {
+	const resp = await fetch(url, { signal });
+	if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
+	return await resp.text();
+}
