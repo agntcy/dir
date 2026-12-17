@@ -21,7 +21,7 @@ import (
 //
 //	filter = clause { WS+ "AND" WS+ clause } ;
 //	clause = field "=" value ;
-//	field  = "displayName" | "identifier" | "type" | "digest" | "publisherId" | "createdAfter" | "updatedAfter" | "verified" | "trusted" | "safe" | "tags" ;
+//	field  = "displayName" | "type" | "digest" | "publisherId" | "createdAfter" | "updatedAfter" | "verified" | "trusted" | "safe" | "tags" ;
 //	value  = token { "," token } ;
 //	token  = unquoted_token | quoted_string ;
 //
@@ -34,7 +34,6 @@ const filterMaxLen = 2048
 // agentFilter is the parsed representation of the ListAgents filter query.
 type agentFilter struct {
 	DisplayName  string
-	Identifiers  []string
 	Types        []string
 	Digests      []string
 	PublisherIDs []string
@@ -149,8 +148,7 @@ func parseAgentFilter(input string) (agentFilter, error) {
 
 // buildCatalogFilterOptions translates a parsed filter, order, and paging into
 // catalog filter options. The bool is false when type= was set but no requested
-// media type maps to an indexed module, or identifier= names no record (zero
-// rows).
+// media type maps to an indexed module (zero rows).
 //
 //nolint:cyclop
 func buildCatalogFilterOptions(f agentFilter, order []orderByClause, pageSize, offset int) ([]types.CatalogQueryOption, bool) {
@@ -161,22 +159,6 @@ func buildCatalogFilterOptions(f agentFilter, order []orderByClause, pageSize, o
 
 	if f.DisplayName != "" {
 		opts = append(opts, types.WithNames("*"+f.DisplayName+"*"))
-	}
-
-	if len(f.Identifiers) > 0 {
-		cids := make([]string, 0, len(f.Identifiers))
-
-		for _, identifier := range f.Identifiers {
-			if cid, ok := catalogv1.CIDFromIdentifier(identifier); ok {
-				cids = append(cids, cid)
-			}
-		}
-
-		if len(cids) == 0 {
-			return nil, false
-		}
-
-		opts = append(opts, types.WithCIDs(cids...))
 	}
 
 	if len(f.Digests) > 0 {
@@ -418,11 +400,6 @@ func applyClause(out *agentFilter, field string, values []string) error {
 
 		return nil
 
-	case "identifier":
-		out.Identifiers = values
-
-		return nil
-
 	case "type":
 		out.Types = values
 
@@ -505,7 +482,7 @@ func applyClause(out *agentFilter, field string, values []string) error {
 		return nil
 
 	default:
-		return fmt.Errorf("unknown filter field %q (allowed: displayName, identifier, type, digest, publisherId, createdAfter, updatedAfter, verified, trusted, safe, tags)", field)
+		return fmt.Errorf("unknown filter field %q (allowed: displayName, type, digest, publisherId, createdAfter, updatedAfter, verified, trusted, safe, tags)", field)
 	}
 }
 
