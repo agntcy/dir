@@ -44,9 +44,8 @@ export function extractEntryTypes(aicard: CatalogEntry): string[] {
 				return true;
 			});
 	}
-	if (aicard.type && aicard.type !== 'application/ai-catalog+json')
-		return [aicard.type];
-	return [];
+	// A catalog that links its entries instead of embedding them shows its own type.
+	return aicard.type ? [aicard.type] : [];
 }
 
 export function extractShortTag(tag: string): string {
@@ -81,10 +80,9 @@ export function formatDownloads(n: number): string {
 	return n.toString();
 }
 
+/** The record CID in urn:air:<publisher>:org.agntcy/ref/<cid>[:<kind>], or '' for any other identifier. */
 export function extractCid(identifier: string): string {
-	if (!identifier) return '';
-	const parts = identifier.split(':');
-	return parts[parts.length - 1];
+	return /^urn:air:[^:]+:org\.agntcy\/ref\/([^:]+)/.exec(identifier || '')?.[1] ?? '';
 }
 
 export function exportFormatForType(type: string): ExportFormat {
@@ -94,8 +92,25 @@ export function exportFormatForType(type: string): ExportFormat {
 	if (type.includes('agent-skills') && type.endsWith('+md'))
 		return { format: 'agent-skill', label: 'Download', ext: 'md' };
 	if (type.includes('agent-skills') && type.endsWith('+gzip'))
-		return { format: 'agent-skill-bundle', label: 'Download', ext: 'gzip' };
+		return { format: 'agent-skill', label: 'Download', ext: 'gzip' };
 	return { format: 'oasf', label: 'Download', ext: 'json' };
+}
+
+/** The document an entry links, else its record's export in the entry's format; '' when it names no record here. */
+export function entryDownloadHref(entry: { identifier?: string; type?: string; url?: string }): string {
+	if (entry.url) return entry.url;
+	const cid = extractCid(entry.identifier || '');
+	return cid ? `/v1/agents/${encodeURIComponent(cid)}/export?format=${exportFormatForType(entry.type || '').format}` : '';
+}
+
+/** A fetched entry document as shown: pretty-printed when it is JSON, with the entries it lists. */
+export function readEntryDocument(text: string): { text: string; entries: SubEntry[] } {
+	try {
+		const doc = JSON.parse(text);
+		return { text: JSON.stringify(doc, null, 2), entries: Array.isArray(doc?.entries) ? doc.entries : [] };
+	} catch {
+		return { text, entries: [] };
+	}
 }
 
 export function extractEntryName(entry: SubEntry): string {
