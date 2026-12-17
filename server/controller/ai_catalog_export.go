@@ -24,14 +24,15 @@ const formatAICatalog = "ai-catalog"
 // ai-catalog format, whose nested catalogs name this Directory as their host.
 func (c *aiFinderController) exportFormatter(formatName string) (exportfmt.Formatter, error) {
 	if formatName == formatAICatalog {
-		return aiCatalogFormatter{host: c.catalogHost()}, nil
+		return aiCatalogFormatter{host: c.catalogHost(), publicURL: c.cfg.PublicURL}, nil
 	}
 
 	return exportfmt.GetFormatter(formatName) //nolint:wrapcheck // the caller lists the known formats
 }
 
 type aiCatalogFormatter struct {
-	host *catalogv1.HostInfo
+	host      *catalogv1.HostInfo
+	publicURL string
 }
 
 func (f aiCatalogFormatter) Format(record *corev1.Record) ([]byte, error) {
@@ -57,7 +58,7 @@ func (f aiCatalogFormatter) Format(record *corev1.Record) ([]byte, error) {
 		return nil, fmt.Errorf("%w: the record has one artifact; export it in its own format", exportfmt.ErrUnsupportedRecord)
 	}
 
-	entry, err := catalogv1.RecordToCatalog(adapter)
+	entry, err := catalogv1.RecordToCatalog(adapter, catalogv1.WithPublicURL(f.publicURL), catalogv1.WithInlineNested())
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", exportfmt.ErrUnsupportedRecord, err)
 	}

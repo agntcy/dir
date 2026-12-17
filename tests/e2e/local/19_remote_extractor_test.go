@@ -91,7 +91,7 @@ var _ = ginkgo.Describe("Remote extractor HTTP API", ginkgo.Ordered, ginkgo.Labe
 
 			for _, entry := range response.GetResults() {
 				if entry.GetDisplayName() == recordName {
-					_, cid, found := strings.Cut(entry.GetIdentifier(), ":cid:")
+					cid, found := catalogv1.CIDFromIdentifier(entry.GetIdentifier())
 					g.Expect(found).To(gomega.BeTrue())
 
 					matches = append(matches, cid)

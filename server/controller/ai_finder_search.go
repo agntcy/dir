@@ -175,6 +175,7 @@ func (c *aiFinderController) hydrateInRankOrder(cids []string) ([]*catalogv1.Cat
 	entries, _, err := c.db.GetCatalogEntries(
 		types.WithCIDs(cids...),
 		types.WithLimit(len(cids)),
+		types.WithPublicURL(c.cfg.PublicURL),
 	)
 	if err != nil {
 		aiFinderLogger.Error("failed to hydrate search results", "error", err)
@@ -198,13 +199,13 @@ func (c *aiFinderController) hydrateInRankOrder(cids []string) ([]*catalogv1.Cat
 	return ordered, nil
 }
 
-// catalogEntryCID recovers the record CID from a catalog entry's identifier URN
-// ("urn:air:<host>:cid:<cid>"). Identifiers that are not URNs (e.g. bare CIDs in
-// tests) are returned unchanged.
+// catalogEntryCID recovers the record CID from a catalog entry's identifier
+// (see catalogv1.CIDFromIdentifier). Identifiers that are not a Directory's
+// (e.g. bare CIDs in tests) are returned unchanged.
 func catalogEntryCID(entry *catalogv1.CatalogEntry) string {
 	id := entry.GetIdentifier()
-	if _, after, ok := strings.Cut(id, ":cid:"); ok {
-		return after
+	if cid, ok := catalogv1.CIDFromIdentifier(id); ok {
+		return cid
 	}
 
 	return id

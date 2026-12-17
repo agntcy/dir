@@ -72,7 +72,7 @@ func TestExportAgent_AICatalog(t *testing.T) {
 		require.NoError(t, json.Unmarshal(got, &doc))
 		assert.Equal(t, "https://dir.example", doc.Host.Identifier)
 		require.Len(t, doc.Entries, 2)
-		assert.ElementsMatch(t, []string{catalogv1.ProtocolA2ACardJsonMediaType, catalogv1.ProtocolMCPCardJsonMediaType},
+		assert.ElementsMatch(t, []string{catalogv1.ProtocolA2ACardJsonMediaType, catalogv1.ProtocolMCPServerJsonMediaType},
 			[]string{doc.Entries[0].Type, doc.Entries[1].Type})
 	})
 

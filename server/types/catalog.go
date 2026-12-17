@@ -18,9 +18,13 @@ type CatalogFilters struct {
 	// contributor of the entries' Trust Manifests.
 	TrustContributor string
 
-	// PublicURL is not a filter: under it, an entry links the nested catalog
-	// of a record with several artifacts instead of embedding it.
+	// PublicURL is not a filter: the Directory's public URL, the publisher of
+	// the entry identifiers and the base of the exports that entries link.
 	PublicURL string
+
+	// InlineNested is not a filter: an entry embeds the nested catalog of a
+	// record with several artifacts instead of linking it.
+	InlineNested bool
 }
 
 type MediaTypeFilter struct {
@@ -84,6 +88,14 @@ func WithTrustContributor(contributor string) CatalogFilterOption {
 func WithArtifactDigests(digests ...string) CatalogFilterOption {
 	return func(cfg *CatalogFilters) {
 		cfg.ArtifactDigests = append(cfg.ArtifactDigests, digests...)
+	}
+}
+
+// WithInlineNested embeds the nested catalog of a record with several
+// artifacts, as its export serves it, instead of linking to that export.
+func WithInlineNested() CatalogFilterOption {
+	return func(cfg *CatalogFilters) {
+		cfg.InlineNested = true
 	}
 }
 

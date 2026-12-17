@@ -118,7 +118,7 @@ func TestGetCatalogEntries_LeafProjection(t *testing.T) {
 
 	entry := entries[0]
 	assert.Equal(t, catalogv1.ProtocolA2ACardJsonMediaType, entry.GetType())
-	assert.Equal(t, "urn:air:org.agntcy:cid:cid-a2a", entry.GetIdentifier())
+	assert.Equal(t, "urn:air:localhost:org.agntcy/ref/cid-a2a:a2a", entry.GetIdentifier())
 	assert.Equal(t, "alpha", entry.GetDisplayName())
 	assert.Equal(t, "a alpha agent", entry.GetDescription())
 	assert.NotNil(t, entry.GetData(), "leaf entry should embed module data")
@@ -135,7 +135,7 @@ func TestGetCatalogEntries_ContainerProjection(t *testing.T) {
 
 	entry := entries[0]
 	assert.Equal(t, catalogv1.CatalogMediaType, entry.GetType())
-	assert.Equal(t, "urn:air:org.agntcy:cid:cid-both", entry.GetIdentifier())
+	assert.Equal(t, "urn:air:localhost:org.agntcy/ref/cid-both", entry.GetIdentifier())
 	assert.NotNil(t, entry.GetData(), "container entry should embed a nested catalog")
 }
 
@@ -148,7 +148,7 @@ func TestGetCatalogEntries_SkipsUnprojectable(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, hasMore)
 	require.Len(t, entries, 1)
-	assert.Equal(t, "urn:air:org.agntcy:cid:cid-a2a", entries[0].GetIdentifier())
+	assert.Equal(t, "urn:air:localhost:org.agntcy/ref/cid-a2a:a2a", entries[0].GetIdentifier())
 }
 
 func TestGetCatalogEntries_Pagination(t *testing.T) {
@@ -471,15 +471,14 @@ func TestGetCatalogEntries_AICatalogArtifact(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, catalogv1.CatalogMediaType, entries[0].GetType())
 
-	fields := entries[0].GetData().GetStructValue().GetFields()
-	assert.Equal(t, "1.0", fields["specVersion"].GetStringValue())
-	_, hasModuleField := fields["spec_version"]
-	assert.False(t, hasModuleField)
+	// The catalog is linked at the record's export, which serves it as stored.
+	assert.Equal(t, "/v1/agents/cid-catalog/export?format=ai-catalog", entries[0].GetUrl())
+	assert.Nil(t, entries[0].GetData())
 }
 
-// Each AI Catalog entry carries the verdict of the scans that targeted it.
-// Failed runs are kept, unlike for the record's manifest, so a failed entry
-// reads as failed rather than as never scanned.
+// An AI Catalog record is linked at its export, which serves the document as
+// its publisher signed it, so the scans of its entries are kept but not
+// written into it.
 func TestGetCatalogEntries_EntryScanManifests(t *testing.T) {
 	db := setupTestDB(t)
 
@@ -519,27 +518,8 @@ func TestGetCatalogEntries_EntryScanManifests(t *testing.T) {
 	entries, _, err := db.GetCatalogEntries(types.WithCIDs(cid))
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
-
-	values := entries[0].GetData().GetStructValue().GetFields()["entries"].GetListValue().GetValues()
-	require.Len(t, values, 3)
-
-	manifest := func(i int) map[string]any {
-		ext := values[i].GetStructValue().GetFields()["extensions"].GetStructValue()
-
-		return ext.GetFields()[catalogv1.ScanResultExtensionKey].GetStructValue().AsMap()
-	}
-
-	first := manifest(0)
-	assert.Equal(t, false, first["isSafe"])
-	assert.Equal(t, "HIGH", first["maxSeverity"])
-	assert.Equal(t, "completed", first["status"])
-
-	second := manifest(1)
-	assert.Equal(t, "failed", second["status"])
-	assert.Equal(t, false, second["isSafe"])
-
-	_, hasExtensions := values[2].GetStructValue().GetFields()["extensions"]
-	assert.False(t, hasExtensions, "an entry no scan targeted has no manifest")
+	assert.Equal(t, "/v1/agents/"+cid+"/export?format=ai-catalog", entries[0].GetUrl())
+	assert.Nil(t, entries[0].GetData())
 }
 
 // A digest search finds the record whose artifact has the digest, and the AI

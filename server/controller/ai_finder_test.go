@@ -206,7 +206,7 @@ func TestCatalogQueries_NameTheHostAsTrustContributor(t *testing.T) {
 		want string
 	}{
 		"public_url":    {cfg: config.HTTPGatewayConfig{PublicURL: "https://ai-catalog.example"}, want: "https://ai-catalog.example"},
-		"no public_url": {want: catalogv1.GetCatalogUrnFor("host", "hostId")},
+		"no public_url": {want: "urn:air:localhost:org.agntcy/host/hostId"},
 		"catalog signing": {
 			cfg:  config.HTTPGatewayConfig{PublicURL: "https://ai-catalog.example", CatalogSigningKeyFile: "/keys/catalog.pem"},
 			want: "did:web:ai-catalog.example",
@@ -595,17 +595,16 @@ func TestWellKnown(t *testing.T) {
 	assert.Equal(t, wellKnownSpecVersion, catalog.GetSpecVersion())
 	assert.Equal(t, wellKnownHostDisplayName, catalog.GetHost().GetDisplayName())
 	assert.Equal(t, "https://ai-catalog.example", catalog.GetHost().GetIdentifier())
-	require.Len(t, catalog.GetEntries(), 5)
+	require.Len(t, catalog.GetEntries(), 4)
 
 	expected := map[string]struct {
 		filter, identifier string
 		tags               []string
 	}{
-		"A2A Agents":          {catalogv1.ProtocolA2ACardJsonMediaType, "urn:air:org.agntcy:catalog:a2a", []string{"a2a"}},
-		"MCP Servers":         {catalogv1.ProtocolMCPCardJsonMediaType, "urn:air:org.agntcy:catalog:mcp", []string{"mcp"}},
-		"Agent Skills":        {catalogv1.ProtocolAgentSkillsMdMediaType, "urn:air:org.agntcy:catalog:skill", []string{"skills"}},
-		"Agent Skill Bundles": {catalogv1.ProtocolAgentSkillsBundleMediaType, "urn:air:org.agntcy:catalog:skill-bundle", []string{"skills"}},
-		"AI Catalogs":         {catalogv1.CatalogMediaType, "urn:air:org.agntcy:catalog:ai-catalog", []string{"catalogs"}},
+		"A2A Agents":   {catalogv1.ProtocolA2ACardJsonMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:a2a", []string{"a2a"}},
+		"MCP Servers":  {catalogv1.ProtocolMCPServerJsonMediaType + "," + catalogv1.ProtocolMCPCardJsonMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:mcp", []string{"mcp"}},
+		"Agent Skills": {catalogv1.ProtocolAgentSkillsMdMediaType + "," + catalogv1.ProtocolAgentSkillsBundleMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:skill", []string{"skills"}},
+		"AI Catalogs":  {catalogv1.CatalogMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:catalog", []string{"catalogs"}},
 	}
 
 	for _, entry := range catalog.GetEntries() {

@@ -139,6 +139,10 @@ func (d *DB) GetCatalogEntries(opts ...types.CatalogQueryOption) ([]*catalogv1.C
 			catalogv1.WithPublicURL(cfg.PublicURL),
 		}
 
+		if cfg.InlineNested {
+			opts = append(opts, catalogv1.WithInlineNested())
+		}
+
 		if metrics, err := d.GetUsageMetrics(records[i].RecordCID); err == nil {
 			opts = append(opts, catalogv1.WithUsageMetrics(metrics))
 		} else {

@@ -151,15 +151,12 @@ func (c *aiFinderController) GetWellKnownCatalog(ctx context.Context, _ *catalog
 					catalogv1.ProtocolA2ACardJsonMediaType, "a2a"),
 				c.nestedCatalogEntry("mcp", "MCP Servers",
 					"Agents that expose an MCP server connection.",
-					catalogv1.ProtocolMCPCardJsonMediaType, "mcp"),
+					catalogv1.ProtocolMCPServerJsonMediaType+","+catalogv1.ProtocolMCPCardJsonMediaType, "mcp"),
 				c.nestedCatalogEntry("skill", "Agent Skills",
-					"Agents that publish a reusable Agent Skill definition as SKILL.md.",
-					catalogv1.ProtocolAgentSkillsMdMediaType, "skills"),
-				c.nestedCatalogEntry("skill-bundle", "Agent Skill Bundles",
-					"Agents that publish an Agent Skill directory bundled as .gzip.",
-					catalogv1.ProtocolAgentSkillsBundleMediaType, "skills"),
-				c.nestedCatalogEntry("ai-catalog", "AI Catalogs",
-					"AI Catalog documents stored in this Directory.",
+					"Agents that publish a reusable Agent Skill, as a SKILL.md or a bundle of it and its files.",
+					catalogv1.ProtocolAgentSkillsMdMediaType+","+catalogv1.ProtocolAgentSkillsBundleMediaType, "skills"),
+				c.nestedCatalogEntry("catalog", "AI Catalogs",
+					"AI Catalogs imported as their publishers serve them: identifiers, entries and signatures unchanged.",
 					catalogv1.CatalogMediaType, "catalogs"),
 			},
 		},
@@ -187,10 +184,7 @@ func (c *aiFinderController) GetCatalog(ctx context.Context, req *catalogv1.GetC
 		pageSize = catalogPageSize
 	}
 
-	// A catalog document links the nested catalog of a record with several
-	// artifacts; the API's agent listings embed it.
-	entries, nextPageToken, totalCount, err := c.listCatalogPage(ctx, req.GetFilter(), req.GetOrderBy(), pageSize, req.GetPageToken(),
-		types.WithPublicURL(c.cfg.PublicURL))
+	entries, nextPageToken, totalCount, err := c.listCatalogPage(ctx, req.GetFilter(), req.GetOrderBy(), pageSize, req.GetPageToken())
 	if err != nil {
 		return nil, err
 	}
@@ -288,6 +282,9 @@ func (c *aiFinderController) GetAgent(ctx context.Context, req *catalogv1.GetAge
 		types.WithCIDs(cid),
 		types.WithLimit(1),
 		types.WithTrustContributor(c.hostIdentifier()),
+		types.WithPublicURL(c.cfg.PublicURL),
+		// One record's detail embeds its nested catalog; listings link it.
+		types.WithInlineNested(),
 	)
 	if err != nil {
 		aiFinderLogger.Error("failed to load catalog entry", "cid", cid, "error", err)
@@ -375,7 +372,7 @@ func (c *aiFinderController) ExportAgent(ctx context.Context, req *catalogv1.Exp
 	}
 
 	return &httpbodypb.HttpBody{
-		ContentType: exportfmt.ContentTypeForExtension(formatter.FileExtension()),
+		ContentType: exportfmt.ContentTypeForExtension(exportfmt.ExtensionFor(formatter, data)),
 		Data:        data,
 	}, nil
 }
@@ -403,13 +400,13 @@ func (c *aiFinderController) hostIdentifier() string {
 		return c.cfg.PublicURL
 	}
 
-	return catalogv1.GetCatalogUrnFor("host", c.hostId)
+	return catalogv1.Identifier("", "org.agntcy/host/"+c.hostId, "")
 }
 
 // nestedCatalogEntry is a well-known pointer at a filtered GET /v1/catalog document.
 func (c *aiFinderController) nestedCatalogEntry(name, displayName, description, mediaType, tag string) *catalogv1.CatalogEntry {
 	return &catalogv1.CatalogEntry{
-		Identifier:  catalogv1.GetCatalogUrnFor("catalog", name),
+		Identifier:  catalogv1.Identifier(c.cfg.PublicURL, "org.agntcy/catalog", name),
 		DisplayName: displayName,
 		Type:        catalogv1.CatalogMediaType,
 		Description: new(description),
@@ -435,7 +432,7 @@ func (c *aiFinderController) collectionURL(mediaType string) string {
 // listCatalogPage applies the AI Finder browsing grammar and returns one page
 // of catalog entries. A type= filter that matches no indexed module yields an
 // empty page rather than an error.
-func (c *aiFinderController) listCatalogPage(ctx context.Context, filter, orderBy string, pageSize uint32, pageToken string, extra ...types.CatalogQueryOption) ([]*catalogv1.CatalogEntry, string, uint32, error) {
+func (c *aiFinderController) listCatalogPage(ctx context.Context, filter, orderBy string, pageSize uint32, pageToken string) ([]*catalogv1.CatalogEntry, string, uint32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", 0, status.Errorf(codes.Canceled, "%v", err)
 	}
@@ -474,7 +471,7 @@ func (c *aiFinderController) listCatalogPage(ctx context.Context, filter, orderB
 		return nil, "", 0, status.Error(codes.Internal, "failed to count catalog entries") //nolint:wrapcheck
 	}
 
-	entries, hasMore, err := c.db.GetCatalogEntries(append(append(opts, extra...), types.WithTrustContributor(c.hostIdentifier()))...)
+	entries, hasMore, err := c.db.GetCatalogEntries(append(opts, types.WithTrustContributor(c.hostIdentifier()), types.WithPublicURL(c.cfg.PublicURL))...)
 	if err != nil {
 		aiFinderLogger.Error("failed to list catalog entries", "error", err)
 

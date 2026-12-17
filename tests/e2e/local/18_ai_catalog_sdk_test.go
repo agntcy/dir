@@ -89,10 +89,10 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 			gomega.Expect(wire.GetEntries()).To(gomega.HaveLen(4))
 
 			expectedFilters := map[string]string{
-				"A2A Agents":          catalog.MediaTypeA2AAgentCard,
-				"MCP Servers":         catalog.MediaTypeMCPServerCard,
-				"Agent Skills":        catalog.MediaTypeAgentSkillsMarkdown,
-				"Agent Skill Bundles": catalog.MediaTypeAgentSkillsGzip,
+				"A2A Agents":   catalog.MediaTypeA2AAgentCard,
+				"MCP Servers":  catalogv1.ProtocolMCPServerJsonMediaType + "," + catalog.MediaTypeMCPServerCard,
+				"Agent Skills": catalog.MediaTypeAgentSkillsMarkdown + "," + catalog.MediaTypeAgentSkillsGzip,
+				"AI Catalogs":  catalog.MediaTypeCatalog,
 			}
 			seen := make(map[string]struct{}, len(wire.GetEntries()))
 
@@ -112,10 +112,10 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 			}
 
 			gomega.Expect(seen).To(gomega.Equal(map[string]struct{}{
-				"A2A Agents":          {},
-				"MCP Servers":         {},
-				"Agent Skills":        {},
-				"Agent Skill Bundles": {},
+				"A2A Agents":   {},
+				"MCP Servers":  {},
+				"Agent Skills": {},
+				"AI Catalogs":  {},
 			}))
 
 			doc, err := parseCatalogDocument(body)
@@ -162,8 +162,10 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 
 			wireEntry := findCatalogEntry(response.GetResults(), recordCID)
 			gomega.Expect(wireEntry.GetType()).To(gomega.Equal(catalog.MediaTypeCatalog))
-			gomega.Expect(wireEntry.GetData()).NotTo(gomega.BeNil())
 			gomega.Expect(wireEntry.GetTags()).NotTo(gomega.BeEmpty())
+			// Under the gateway's public URL the nested catalog is linked at the
+			// record's ai-catalog export.
+			gomega.Expect(wireEntry.GetUrl()).To(gomega.HaveSuffix("/v1/agents/" + url.PathEscape(recordCID) + "/export?format=ai-catalog"))
 
 			entry, err := parseCatalogEntryFromListResponse(responseBody, recordCID)
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
@@ -178,7 +180,11 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 			gomega.Expect(entry.Type).To(gomega.Equal(catalog.MediaTypeCatalog))
 			gomega.Expect(doc.Search("ai_catalog_sdk_projection_record")).To(gomega.HaveLen(1))
 
-			nested, err := catalog.Parse(entry.Data)
+			nestedStatus, _, nestedBody := getCatalogHTTP(ctx, http.MethodGet,
+				catalogEndpoint("/v1/agents/"+url.PathEscape(recordCID)+"/export?format=ai-catalog"), nil)
+			gomega.Expect(nestedStatus).To(gomega.Equal(http.StatusOK))
+
+			nested, err := catalog.Parse(nestedBody)
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
 			gomega.Expect(nested.Entries).To(gomega.HaveLen(2))
 			gomega.Expect(nested.GetByType(catalog.MediaTypeA2AAgentCard)).To(gomega.HaveLen(1))
@@ -203,7 +209,9 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 
 			wireEntry := findCatalogEntry(response.GetResults(), skillCID)
 			gomega.Expect(wireEntry.GetType()).To(gomega.Equal(catalog.MediaTypeAgentSkillsMarkdown))
-			gomega.Expect(wireEntry.GetData()).NotTo(gomega.BeNil())
+			// The skill's artifact is linked at the record's export, under its digest.
+			gomega.Expect(wireEntry.GetUrl()).To(gomega.HaveSuffix("/v1/agents/" + url.PathEscape(skillCID) + "/export?format=agent-skill"))
+			gomega.Expect(wireEntry.GetDigest()).To(gomega.HavePrefix("sha256:"))
 
 			entry, err := parseCatalogEntryFromListResponse(responseBody, skillCID)
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())

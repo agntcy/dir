@@ -4,10 +4,10 @@
 package v1
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,9 +24,13 @@ const (
 	// entry carrying an embedded or nested AI Catalog.
 	CatalogMediaType = "application/ai-catalog+json"
 
-	// CatalogHostURN is the authority segment used in entry URNs
-	// ("urn:air:<host>:cid:<cid>[:<suffix>]").
+	// CatalogHostURN is the publisher segment of the identifiers of earlier
+	// Directory versions: urn:air:org.agntcy:cid:<cid>[:<suffix>].
 	CatalogHostURN = "org.agntcy"
+
+	// recordRefName begins the {name} of a record's identifiers, which the
+	// record's CID ends: urn:air:<publisher>:org.agntcy/ref/<cid>[:<kind>].
+	recordRefName = "org.agntcy/ref/"
 
 	// CatalogSpecVersion is the AI Catalog spec version.
 	CatalogSpecVersion = "1.0"
@@ -65,6 +69,8 @@ type catalogModuleProjection struct {
 	MediaType string
 	Label     string
 	Suffix    string
+	// Format is the export format that serves the module's stored artifact.
+	Format string
 }
 
 func KnownCatalogModuleNames() []string {
@@ -85,17 +91,19 @@ func KnownCatalogModuleNames() []string {
 // Mapped from OASF module names: https://schema.oasf.outshift.com/modules
 var catalogModules = map[string]catalogModuleProjection{
 	MCPModuleName: {
-		MediaType: ProtocolMCPCardJsonMediaType, Label: "MCP", Suffix: "mcp",
+		// A module without an artifact projects a Server Card; one with an
+		// artifact, its server.json (see artifactType).
+		MediaType: ProtocolMCPCardJsonMediaType, Label: "MCP", Suffix: "mcp", Format: "mcp",
 	},
 	A2AModuleName: {
-		MediaType: ProtocolA2ACardJsonMediaType, Label: "A2A", Suffix: "a2a",
+		MediaType: ProtocolA2ACardJsonMediaType, Label: "A2A", Suffix: "a2a", Format: "a2a",
 	},
 	AgentSkillsModuleName: {
 		// Markdown vs bundle is resolved from module data in getModuleMediaType.
-		MediaType: ProtocolAgentSkillsMdMediaType, Label: "Skill", Suffix: "skill",
+		MediaType: ProtocolAgentSkillsMdMediaType, Label: "Skill", Suffix: "skill", Format: "agent-skill",
 	},
 	AICatalogModuleName: {
-		MediaType: CatalogMediaType, Label: "AI Catalog", Suffix: "catalog",
+		MediaType: CatalogMediaType, Label: "AI Catalog", Suffix: "catalog", Format: "ai-catalog",
 	},
 }
 
@@ -127,15 +135,25 @@ type convertOptions struct {
 	usageMetrics     UsageMetricsData
 	trustStatus      *TrustStatus
 	publicURL        string
+	inlineNested     bool
 }
 
 type ConvertOption func(*convertOptions)
 
-// WithPublicURL links the nested catalog of a record with several artifacts,
-// at the record's ai-catalog export under publicURL, instead of embedding it.
+// WithPublicURL names the Directory's public URL: the publisher of the entry
+// identifiers is its host, and an embedded artifact is linked at its export
+// under it.
 func WithPublicURL(publicURL string) ConvertOption {
 	return func(opts *convertOptions) {
 		opts.publicURL = strings.TrimRight(publicURL, "/")
+	}
+}
+
+// WithInlineNested embeds the nested catalog of a record with several
+// artifacts, as its ai-catalog export serves it, instead of linking it there.
+func WithInlineNested() ConvertOption {
+	return func(opts *convertOptions) {
+		opts.inlineNested = true
 	}
 }
 
@@ -224,6 +242,9 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 	// Get common record details
 	recordCid := record.GetCid()
 	recordName := record.GetName()
+	identifier := func(kind string) string {
+		return Identifier(options.publicURL, recordRefName+recordCid, kind)
+	}
 
 	// Trust manifests from the record's verified signatures
 	trustManifests := catalogTrustManifests(options.signatures, options.trustContributor)
@@ -236,7 +257,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 
 	// Single known module — leaf entry on the parent URN.
 	if len(modules) == 1 {
-		entry := moduleToCatalogEntry(modules[0])
+		entry := moduleToCatalogEntry(modules[0], recordCid, options.publicURL)
 		if entry == nil {
 			return nil, errors.New("failed to project module to catalog entry")
 		}
@@ -244,7 +265,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		injectEntryScanManifests(entry, modules[0], options.entryScanResults)
 
 		result := &CatalogEntry{
-			Identifier:     catalogURN(recordCid, ""),
+			Identifier:     identifier(catalogModules[modules[0].GetName()].Suffix),
 			DisplayName:    recordName,
 			Version:        new(record.GetVersion()),
 			Description:    new(record.GetDescription()),
@@ -268,10 +289,9 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 
 	// Multiple known modules — container entry on the parent URN with nested entries for each module.
 	entries := make([]*CatalogEntry, 0, len(modules))
-	moduleSuffixes := make(map[string]int)
 
 	for _, module := range modules {
-		entry := moduleToCatalogEntry(module)
+		entry := moduleToCatalogEntry(module, recordCid, options.publicURL)
 		if entry == nil {
 			return nil, fmt.Errorf("failed to project module %q to catalog entry", module.GetName())
 		}
@@ -279,12 +299,10 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		injectEntryScanManifests(entry, module, options.entryScanResults)
 
 		projection := catalogModules[module.GetName()]
-		suffixIndex := moduleSuffixes[projection.Suffix]
-		moduleSuffixes[projection.Suffix] = suffixIndex + 1
-		suffix := fmt.Sprintf("%s-%d", projection.Suffix, suffixIndex)
 		nested := &CatalogEntry{
-			Identifier:  catalogURN(recordCid, suffix),
+			Identifier:  identifier(projection.Suffix),
 			DisplayName: fmt.Sprintf("%s - %s", recordName, projection.Label),
+			Version:     new(record.GetVersion()),
 			Type:        entry.GetType(),
 			Artifact:    entry.GetArtifact(),
 			Digest:      entry.Digest,
@@ -313,7 +331,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 	}
 
 	containerEntry := &CatalogEntry{
-		Identifier:  catalogURN(recordCid, ""),
+		Identifier:  identifier(""),
 		DisplayName: recordName,
 		Description: new(record.GetDescription()),
 		Version:     new(record.GetVersion()),
@@ -325,9 +343,10 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		},
 		TrustManifests: trustManifests,
 	}
-	// The record's ai-catalog export serves the same nested catalog. The link
-	// has no digest: the export is built when it is read.
-	if options.publicURL != "" {
+	// Under a public URL the nested catalog is linked at the record's
+	// ai-catalog export, which serves it. The link has no digest: the export is
+	// built when it is read.
+	if options.publicURL != "" && !options.inlineNested {
 		containerEntry.Artifact = &CatalogEntry_Url{Url: NestedCatalogURL(options.publicURL, recordCid)}
 	}
 
@@ -345,81 +364,82 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 // moduleToCatalogEntry builds a leaf catalog entry for a single module.
 //
 // A catalog entry requires exactly one of `url` or `data`. A module's
-// artifact is its payload: embedded, it becomes the entry data; only linked,
-// its first url becomes the entry url, under the artifact's media type and
-// digest.
-func moduleToCatalogEntry(module coretypes.Module) *CatalogEntry {
+// artifact is its payload, named by url under the artifact's media type and
+// digest: its first url when it is only linked, else the record's export in
+// the module's format under publicURL, which serves the stored bytes. A module
+// of an older record without an artifact projects its module data.
+func moduleToCatalogEntry(module coretypes.Module, recordCID, publicURL string) *CatalogEntry {
 	proj, known := catalogModules[module.GetName()]
 	if !known {
 		return nil
 	}
 
-	artifact, ok := moduleCatalogArtifact(module)
-	if !ok {
-		return nil
-	}
-
 	entry := &CatalogEntry{
-		Type:     getModuleMediaType(module, proj),
-		Artifact: artifact,
-		Tags:     getAnnotationTags(module.GetAnnotations()),
+		Type: getModuleMediaType(module, proj),
+		Tags: getAnnotationTags(module.GetAnnotations()),
 	}
 
-	if _, linked := artifact.(*CatalogEntry_Url); linked {
-		if mediaType := module.GetArtifact().MediaType; mediaType != "" {
-			entry.Type = mediaType
+	artifact := module.GetArtifact()
+	if !hasPayload(artifact) {
+		data, ok := moduleDataArtifact(module)
+		if !ok {
+			return nil
 		}
 
-		if digest := module.GetArtifact().Digest; digest != "" {
-			entry.Digest = &digest
-		}
+		entry.Artifact = data
+
+		return entry
+	}
+
+	link := strings.TrimRight(publicURL, "/") + "/v1/agents/" + url.PathEscape(recordCID) + "/export?" + url.Values{"format": {proj.Format}}.Encode()
+	if len(artifact.Data) == 0 && artifact.JSON == nil {
+		link = artifact.URLs[0]
+	}
+
+	entry.Type = artifactType(artifact, proj)
+	entry.Artifact = &CatalogEntry_Url{Url: link}
+
+	if digest := artifact.Digest; digest != "" {
+		entry.Digest = &digest
 	}
 
 	return entry
 }
 
-// moduleCatalogArtifact returns the entry payload. A module with an artifact
-// projects it: the embedded document (json, or data that holds a JSON object),
-// or its first url when the artifact only links it. An MCP entry is the Server
-// Card made from the server.json. An Agent Skills module, and a module of an
-// older record without an artifact, project their module data instead: the
-// Agent Card under card_data, the Server Card from the server.json under
-// mcp_data, and module data otherwise.
-func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bool) {
-	artifact := module.GetArtifact()
-	if artifact == nil || module.GetName() == AgentSkillsModuleName {
-		return moduleDataArtifact(module)
-	}
-
-	document, embedded := artifactDocument(artifact)
-
-	switch {
-	case !embedded && len(artifact.Data) == 0 && len(artifact.URLs) > 0:
-		return &CatalogEntry_Url{Url: artifact.URLs[0]}, true
-	case !embedded:
-		return nil, false
-	case module.GetName() == MCPModuleName:
-		if card, ok := mcpServerCard(document); ok {
-			document = card
-		}
-	}
-
-	return structArtifact(document)
+// hasPayload reports whether an artifact embeds or links its payload.
+func hasPayload(artifact *coretypes.ModuleArtifact) bool {
+	return artifact != nil && (len(artifact.Data) > 0 || artifact.JSON != nil || len(artifact.URLs) > 0)
 }
 
-// artifactDocument returns the JSON object an artifact embeds: its json, or
-// its data when that holds one.
-func artifactDocument(artifact *coretypes.ModuleArtifact) (map[string]any, bool) {
-	if artifact.JSON != nil {
-		return artifact.JSON, true
+// catalogMediaTypes are the AI Catalog entry types an artifact's media type
+// is taken as.
+var catalogMediaTypes = []string{
+	ProtocolA2ACardJsonMediaType, ProtocolMCPServerJsonMediaType, ProtocolMCPCardJsonMediaType,
+	ProtocolAgentSkillsMdMediaType, ProtocolAgentSkillsBundleMediaType, CatalogMediaType,
+}
+
+// artifactType is the entry type of an artifact: its media type when that is
+// an AI Catalog type, else the module's, where an MCP artifact is a server.json.
+func artifactType(artifact *coretypes.ModuleArtifact, proj catalogModuleProjection) string {
+	if slices.Contains(catalogMediaTypes, artifact.MediaType) {
+		return artifact.MediaType
 	}
 
-	var document map[string]any
-	if len(artifact.Data) == 0 || json.Unmarshal(artifact.Data, &document) != nil || document == nil {
-		return nil, false
+	if proj.Format == "mcp" {
+		return ProtocolMCPServerJsonMediaType
 	}
 
-	return document, true
+	return proj.MediaType
+}
+
+// moduleCatalogArtifact reports whether a module projects: by its artifact,
+// or, without one, by its module data.
+func moduleCatalogArtifact(module coretypes.Module) (isCatalogEntry_Artifact, bool) {
+	if hasPayload(module.GetArtifact()) {
+		return &CatalogEntry_Url{}, true
+	}
+
+	return moduleDataArtifact(module)
 }
 
 // moduleDataArtifact projects module data, for a module without an artifact.
@@ -605,15 +625,16 @@ func formatLabel(name string) string {
 	return strings.Join(parts, " ")
 }
 
-// catalogURN builds "urn:air:<host>:cid:<cid>" with an optional ":<suffix>"
-// used to disambiguate nested entries inside a container.
-func catalogURN(cid, suffix string) string {
-	base := fmt.Sprintf("urn:air:%s:cid:%s", CatalogHostURN, cid)
-	if suffix == "" {
-		return base
+// Identifier is the AI Catalog identifier urn:air:<publisher>:<name>:<kind>,
+// without :<kind> when kind is empty. The publisher is the host of publicURL,
+// or localhost without one.
+func Identifier(publicURL, name, kind string) string {
+	publisher := "localhost"
+	if u, err := url.Parse(publicURL); err == nil && u.Hostname() != "" {
+		publisher = strings.ToLower(u.Hostname())
 	}
 
-	return base + ":" + suffix
+	return strings.TrimSuffix("urn:air:"+publisher+":"+name+":"+kind, ":")
 }
 
 // NestedCatalogURL is the URL of the nested catalog of a record with several
@@ -623,9 +644,17 @@ func NestedCatalogURL(publicURL, cid string) string {
 }
 
 // CIDFromIdentifier returns the CID of the record a Directory entry
-// identifier names, for its own entry or a nested one.
+// identifier names, for its own entry or a nested one, also in the form of
+// earlier Directory versions.
 func CIDFromIdentifier(identifier string) (string, bool) {
-	rest, ok := strings.CutPrefix(identifier, fmt.Sprintf("urn:air:%s:cid:", CatalogHostURN))
+	rest, ok := strings.CutPrefix(identifier, "urn:air:"+CatalogHostURN+":cid:")
+	if !ok {
+		if rest, ok = strings.CutPrefix(identifier, "urn:air:"); ok {
+			_, rest, _ = strings.Cut(rest, ":")
+			rest, ok = strings.CutPrefix(rest, recordRefName)
+		}
+	}
+
 	if cid, _, _ := strings.Cut(rest, ":"); ok && cid != "" {
 		return cid, true
 	}

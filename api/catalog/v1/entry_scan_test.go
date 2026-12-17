@@ -5,6 +5,7 @@ package v1
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -127,7 +128,7 @@ func TestRecordToCatalog_EntryScanManifests(t *testing.T) {
 		map[string]any{"type": ProtocolMCPCardJsonMediaType, "data": map[string]any{"name": "server"}},
 	)))
 
-	entry, err := RecordToCatalog(record, WithEntryScanResults([]EntryScanResult{
+	entry, err := injectInline(t, record, []EntryScanResult{
 		completedRun(base+"0", "A2A", true, securityv1.ScanSeverityNone, 0),
 		completedRun(base+"1", "SKILL", false, securityv1.ScanSeverityHigh, 2),
 		// An MCP entry has one run per endpoint and subcommand.
@@ -138,7 +139,7 @@ func TestRecordToCatalog_EntryScanManifests(t *testing.T) {
 		completedRun("/modules/0/artifact/json/entries/2", "A2A", false, securityv1.ScanSeverityCritical, 9),
 		completedRun(base+"2/data", "A2A", false, securityv1.ScanSeverityCritical, 9),
 		completedRun("/modules/1", "MCP", false, securityv1.ScanSeverityCritical, 9),
-	}))
+	})
 	require.NoError(t, err)
 
 	entries := projectedEntries(t, entry.GetData())
@@ -182,9 +183,9 @@ func TestRecordToCatalog_EntryScanManifest_FailedIsNotSafe(t *testing.T) {
 		map[string]any{"type": ProtocolAgentSkillsMdMediaType, "data": "# skill"},
 	)))
 
-	entry, err := RecordToCatalog(record, WithEntryScanResults([]EntryScanResult{
+	entry, err := injectInline(t, record, []EntryScanResult{
 		failedRun("/modules/1/artifact/json/entries/0", "SKILL"),
-	}))
+	})
 	require.NoError(t, err)
 
 	manifest := entryManifest(t, projectedEntries(t, entry.GetData())[0])
@@ -208,9 +209,9 @@ func TestRecordToCatalog_EntryScanManifest_PublisherVerdictRemoved(t *testing.T)
 		map[string]any{"type": ProtocolAgentSkillsMdMediaType, "data": "# scanned", "extensions": spoofed},
 	)))
 
-	entry, err := RecordToCatalog(record, WithEntryScanResults([]EntryScanResult{
+	entry, err := injectInline(t, record, []EntryScanResult{
 		completedRun("/modules/1/artifact/json/entries/1", "SKILL", false, securityv1.ScanSeverityHigh, 1),
-	}))
+	})
 	require.NoError(t, err)
 
 	entries := projectedEntries(t, entry.GetData())
@@ -234,9 +235,9 @@ func TestRecordToCatalog_EntryScanManifest_DataArtifact(t *testing.T) {
 
 	record := catalogRecord(t, &oasftypesv1.Descriptor{MediaType: CatalogMediaType, Data: raw})
 
-	entry, err := RecordToCatalog(record, WithEntryScanResults([]EntryScanResult{
+	entry, err := injectInline(t, record, []EntryScanResult{
 		completedRun("/modules/1/artifact/data/entries/0", "SKILL", true, securityv1.ScanSeverityInfo, 1),
-	}))
+	})
 	require.NoError(t, err)
 
 	manifest := entryManifest(t, projectedEntries(t, entry.GetData())[0])
@@ -246,7 +247,10 @@ func TestRecordToCatalog_EntryScanManifest_DataArtifact(t *testing.T) {
 
 // A record with several projectable modules becomes a container whose nested
 // AI Catalog entry carries the document; its entries get manifests too.
-func TestRecordToCatalog_EntryScanManifest_Container(t *testing.T) {
+// An AI Catalog record is linked at its export, which serves the document as
+// its publisher signed it, so no scan manifest is written into it, also when
+// it is nested in a record with several artifacts.
+func TestRecordToCatalog_EntryScanManifest_LinkedCatalog(t *testing.T) {
 	t.Parallel()
 
 	record := catalogRecord(t,
@@ -260,19 +264,36 @@ func TestRecordToCatalog_EntryScanManifest_Container(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, CatalogMediaType, container.GetType())
 
-	var nested *structpb.Value
-
 	for _, value := range container.GetData().GetStructValue().GetFields()["entries"].GetListValue().GetValues() {
-		if value.GetStructValue().GetFields()["type"].GetStringValue() == CatalogMediaType {
-			nested = value.GetStructValue().GetFields()["data"]
+		if fields := value.GetStructValue().GetFields(); fields["type"].GetStringValue() == CatalogMediaType {
+			assert.Contains(t, fields["url"].GetStringValue(), "/export?format=ai-catalog")
+			assert.Nil(t, fields["data"])
 		}
 	}
+}
 
-	require.NotNil(t, nested, "container should hold the AI Catalog module's entry")
+// injectInline writes the scan manifests into the inline document of the
+// record's AI Catalog module, as an embedded copy of it would carry them.
+func injectInline(t *testing.T, record coretypes.Record, results []EntryScanResult) (*CatalogEntry, error) {
+	t.Helper()
 
-	manifest := entryManifest(t, projectedEntries(t, nested)[0])
-	assert.Equal(t, false, manifest["isSafe"])
-	assert.Equal(t, securityv1.ScanSeverityMedium, manifest["maxSeverity"])
+	for _, module := range knownCatalogModules(record) {
+		if module.GetName() != AICatalogModuleName {
+			continue
+		}
+
+		document := module.GetArtifact().JSON
+		if document == nil {
+			require.NoError(t, json.Unmarshal(module.GetArtifact().Data, &document))
+		}
+
+		entry := &CatalogEntry{Artifact: &CatalogEntry_Data{Data: structpb.NewStructValue(toStruct(t, document))}}
+		injectEntryScanManifests(entry, module, results)
+
+		return entry, nil
+	}
+
+	return nil, errors.New("record has no AI Catalog module")
 }
 
 func TestEntryIndex(t *testing.T) {
