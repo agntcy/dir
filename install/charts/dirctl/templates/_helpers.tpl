@@ -60,3 +60,33 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Container image reference: repository@digest when image.digest is set, as in
+the Bitnami charts, otherwise repository:tag.
+Call with (dict "image" <image values> "tag" <tag>).
+*/}}
+{{- define "chart.imageRef" -}}
+{{- if .image.digest -}}
+{{ .image.repository }}@{{ .image.digest }}
+{{- else -}}
+{{ .image.repository }}:{{ .tag }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+SPIRE k8s:pod-image selector for a container image. SPIRE matches it against
+the image and the ImageID Kubernetes reports; for an image pinned by digest the
+ImageID is repository@digest, so the selector is too: from image.digest, or
+from a tag written as tag@digest.
+Call with (dict "image" <image values> "tag" <tag>).
+*/}}
+{{- define "chart.imageSelector" -}}
+{{- if .image.digest -}}
+{{ .image.repository }}@{{ .image.digest }}
+{{- else if contains "@" .tag -}}
+{{ .image.repository }}@{{ splitList "@" .tag | last }}
+{{- else -}}
+{{ .image.repository }}:{{ .tag }}
+{{- end -}}
+{{- end -}}

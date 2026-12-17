@@ -33,6 +33,12 @@ type Task struct {
 	store    types.StoreAPI
 	refStore types.ReferrerStoreAPI
 	runners  []scanner.Runner
+
+	// notApplicable holds the records no runner applies to, each until its scan
+	// TTL ends. No scan_reports row is written for them, so without this
+	// GetRecordsNeedingScan returns them on every pass. Run is never called
+	// concurrently, so the map needs no lock.
+	notApplicable map[string]time.Time
 }
 
 // NewTask creates a new scan task.
@@ -73,11 +79,12 @@ func NewTask(config Config, db types.DatabaseAPI, store types.StoreAPI, refStore
 	}
 
 	return &Task{
-		config:   config,
-		db:       db,
-		store:    store,
-		refStore: refStore,
-		runners:  runners,
+		config:        config,
+		db:            db,
+		store:         store,
+		refStore:      refStore,
+		runners:       runners,
+		notApplicable: map[string]time.Time{},
 	}, nil
 }
 
@@ -99,42 +106,64 @@ func (t *Task) Run(ctx context.Context) error {
 		return fmt.Errorf("get records needing scan: %w", err)
 	}
 
-	if len(records) == 0 {
+	now := time.Now()
+
+	maps.DeleteFunc(t.notApplicable, func(_ string, until time.Time) bool { return !now.Before(until) })
+
+	pending := records[:0]
+
+	for _, r := range records {
+		if _, known := t.notApplicable[r.GetCid()]; !known {
+			pending = append(pending, r)
+		}
+	}
+
+	if len(pending) == 0 {
 		logger.Info("No records need scanning")
 
 		return nil
 	}
 
-	logger.Info("Processing records for security scan", "count", len(records))
+	logger.Info("Processing records for security scan", "count", len(pending))
 
-	var succeeded, failed int
+	var succeeded, failed, notApplicable int
 
-	for _, r := range records {
+	for _, r := range pending {
 		cid := r.GetCid()
 
-		if err := t.scanRecord(ctx, cid); err != nil {
+		applied, err := t.scanRecord(ctx, cid)
+
+		switch {
+		case err != nil:
 			logger.Warn("Scan failed for record", "cid", cid, "error", err)
 
 			failed++
-		} else {
+		case !applied:
+			t.notApplicable[cid] = now.Add(t.config.GetTTL())
+			notApplicable++
+		default:
 			succeeded++
 		}
 	}
 
-	logger.Info("Security scan complete", "succeeded", succeeded, "failed", failed)
+	logger.Info("Security scan complete", "succeeded", succeeded, "failed", failed, "not_applicable", notApplicable)
 
 	return nil
 }
 
 // scanRecord pulls the record from the store, runs each runner, and persists results.
-// A failure for one runner does not abort the others.
-func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
+// A failure for one runner does not abort the others. It reports whether any
+// runner applied to the record, which is when a result was stored.
+func (t *Task) scanRecord(ctx context.Context, recordCID string) (bool, error) {
 	rec, err := t.store.Pull(ctx, &corev1.RecordRef{Cid: recordCID})
 	if err != nil {
-		return fmt.Errorf("pull record: %w", err)
+		return false, fmt.Errorf("pull record: %w", err)
 	}
 
-	var anyErr error
+	var (
+		anyErr  error
+		applied bool
+	)
 
 	// Resolved once: every runner's report names entries the same way.
 	entryNames := scanner.CatalogEntryNames(rec)
@@ -148,6 +177,8 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 			// Persisted, not just logged: an unrecorded failure matches
 			// GetRecordsNeedingScan on every pass, forever. No invocation
 			// exists yet, so the row is this synthetic failure.
+			applied = true
+
 			t.recordOutcome(recordCID, r.Name(), &scanner.ScanResult{
 				Skipped:       true,
 				SkippedReason: err.Error(),
@@ -170,6 +201,8 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 			logger.Warn("Runner could not scan record", "runner", r.Name(), "cid", recordCID,
 				"reason", result.FailureReason, "detail", oneLine(result.SkippedReason))
 
+			applied = true
+
 			t.recordOutcome(recordCID, r.Name(), result, invocations, nil)
 
 			continue
@@ -186,10 +219,12 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) error {
 			logger.Warn("Failed to push scan referrer", "runner", r.Name(), "cid", recordCID, "error", pushErr)
 		}
 
+		applied = true
+
 		t.recordOutcome(recordCID, r.Name(), result, invocations, report)
 	}
 
-	return anyErr
+	return applied, anyErr
 }
 
 // recordOutcome upserts the scan_reports row for one runner. A write failure is

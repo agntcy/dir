@@ -87,11 +87,20 @@ message CatalogEntry {
   repeated string tags = 8;
 
   // Publishing entity. Canonical location for publisher info, not duplicated
-  // in trust_manifest.
+  // in trust_manifests.
   optional Publisher publisher = 9;
 
-  // Trust metadata. When present, trust_manifest.identity must match identifier.
-  optional TrustManifest trust_manifest = 10;
+  // Replaced by trust_manifests (AI Catalog spec 0.9).
+  reserved 10;
+  reserved "trust_manifest";
+
+  // Independent trust contributions about the artifact, one per contributor
+  // (AI Catalog spec 0.9).
+  repeated TrustManifest trust_manifests = 14;
+
+  // Artifact content digest as "algorithm:hex". For data, the SHA-256 of the
+  // JCS-canonicalized (RFC 8785) value.
+  optional string digest = 15;
 
   // RFC 3339 timestamp of the last modification to this entry.
   optional string updated_at = 11;
@@ -118,34 +127,28 @@ message Publisher {
   optional string identity_type = 3;
 }
 
-// TrustManifest provides verifiable identity, attestation, and provenance
-// metadata for an artifact. It sits alongside the artifact as a peer element
-// and does not wrap or modify it. Publisher info is carried on CatalogEntry.
+// TrustManifest is one contributor's trust metadata about the artifact of an
+// entry (AI Catalog spec 0.9). It sits alongside the artifact as a peer
+// element and does not wrap or modify it. Publisher info is carried on
+// CatalogEntry.
 message TrustManifest {
-  // Primary subject identifier (DID, SPIFFE ID, or URL). Within a CatalogEntry
-  // it must match the entry's identifier.
-  string identity = 1 [(buf.validate.field).required = true];
+  reserved 1, 2, 6, 7, 8;
+  reserved "identity", "identity_type", "privacy_policy_url", "terms_of_service_url";
 
-  // Type hint for identity (e.g. "did", "spiffe", "dns").
-  optional string identity_type = 2;
+  // Absolute URI identifying the contributor asserting this manifest.
+  string contributor = 11 [(buf.validate.field).required = true];
 
   // Trust framework applied to the artifact.
   optional TrustSchema trust_schema = 3;
 
-  // Verifiable claims (publisher identity, compliance certifications, etc.).
+  // References to evidence, such as signatures.
   repeated Attestation attestations = 4;
 
   // Lineage information for the artifact.
   repeated ProvenanceLink provenance = 5;
 
-  // URL to the privacy policy governing this artifact.
-  optional string privacy_policy_url = 6;
-
-  // URL to the terms of service.
-  optional string terms_of_service_url = 7;
-
-  // Detached JWS (RFC 7515) signature over the manifest, using JCS (RFC 8785).
-  optional string signature = 8;
+  // Signature authenticating this manifest. Requires subject.
+  optional Signature signature = 12;
 
   // Custom or vendor-specific extensions. Keys MUST be a valid URL or a
   // reverse-DNS string.
@@ -153,6 +156,25 @@ message TrustManifest {
 
   // Artifact release this manifest describes. Required when signature is set.
   optional Subject subject = 10;
+}
+
+// Signature authenticates a TrustManifest or a catalog (AI Catalog spec 0.9).
+message Signature {
+  // Absolute URI of the party that issued the endorsement.
+  string signer = 1 [(buf.validate.field).required = true];
+
+  // Verification procedure, such as "did-web-v1".
+  string profile = 2 [(buf.validate.field).required = true];
+
+  // RFC 3339 time the endorsement was issued.
+  string issued_at = 3 [(buf.validate.field).required = true];
+
+  // RFC 3339 time after which the endorsement is stale.
+  optional string expires_at = 4;
+
+  // Detached compact JWS (RFC 7515) over the JCS-canonicalized containing
+  // object without this member.
+  string jws = 5 [(buf.validate.field).required = true];
 }
 
 // Subject binds a TrustManifest to the artifact release it describes.
@@ -202,7 +224,7 @@ message Attestation {
   optional string digest = 4;
 
   // Size of the attestation document in bytes.
-  optional uint64 size = 5;
+  optional uint32 size = 5;
 
   // Human-readable label for the attestation.
   optional string description = 6;

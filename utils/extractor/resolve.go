@@ -32,7 +32,7 @@ func chooseBackend(cfg Config) (backendKind, error) {
 		return backendLocal, nil
 	}
 
-	return 0, fmt.Errorf(
+	return 0, newNotProvisionedError(
 		"OASF extractor unavailable: no assets provisioned at %s (run `dirctl init`) "+
 			"and no OASF-SDK server configured (set a remote address)",
 		cfg.Resolve().AssetDir,

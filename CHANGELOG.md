@@ -7,14 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Gateway**: with `http_gateway.catalog_signing_key_file` set to a P-256 private key (Helm: `httpGateway.catalogSigning.existingSecret`), the gateway signs every AI Catalog document it serves as the catalog operator, under the spec's `did:web` catalog profile, and serves the operator's DID document at `/.well-known/did.json`. The operator is the `did:web` of `public_url`, which must then be https with no port and no path; it becomes the catalogs' `host.identifier` and the contributor of their Trust Manifests. Each signature expires after `http_gateway.catalog_signature_lifetime` (Helm: `httpGateway.catalogSigning.signatureLifetime`, default 24h) (#2626)
+
 ### Security
 - **Deps**: bump Go to 1.27.5 (CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, CVE-2026-97053), `golang.org/x/net` to v0.64.0 and grpc-health-probe to v0.4.64, and refresh the busybox and Python base image digests
 - **Deps**: zot v2.1.24 (Helm chart v0.1.139) and the Bitnami PostgreSQL image digest, which pick up patched `containerd`, `golang.org/x/net`, OpenSSL, krb5, glibc and SQLite packages
+- **Helm**: leave out Zot's `helm test` hook pods, which pull `alpine:3.18`. Nothing runs `helm test`, and deployments are unchanged, but Alpine 3.18 is past end of life, so it no longer receives security updates and scanners report it as having no data rather than as clean. Anything that resolves images by rendering the chart no longer picks it up
 - **Reconciler**: the scan task strips line breaks from the scanner's skip reason before logging it, so a record or the server it names cannot forge log entries
 - **Gateway UI**: `cross-spawn` 7.1.2 and `minimatch` 11.0.12 in the dev toolchain (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75)
 - **Docs**: `wcmatch` 11.2 in the MkDocs stack (GHSA-53pm-wgxf-c6qf), which needs Python 3.11 or later
 
 ### Changed
+- **API**: **BREAKING**: AI Catalog entries carry spec 0.9's `trustManifests` instead of `trustManifest`. The Directory is each manifest's `contributor`, under its catalogs' `host.identifier`, with one manifest per signer whose signature it verified; the signer, and for a keyless signature its OIDC issuer, are in the manifest's `org.agntcy.dir.security.v1.Signer` extension. `Attestation.size` is a JSON number instead of a string, signatures that failed verification are no longer listed, and inline entries carry a `digest`, the SHA-256 of their JCS-canonical data (#2625)
 - **Routing**: The DHT and GossipSub republish tasks now run separately. `routing.republish_interval` still sets the interval for both, and its default is now 22h (was 36h). Provider records and remote labels are kept for 48h. `routing.gossipsub.republish_interval` can set a different interval for GossipSub only, and `routing.gossipsub.republish_delay` (default 5ms) sets the pause between two records in a GossipSub round (#2503)
 
 ## [v1.9.2] - 2026-11-25

@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -194,6 +196,40 @@ func TestListAgents_DefaultsAndResults(t *testing.T) {
 	assert.Equal(t, 0, db.gotFilters.Offset)
 	require.Len(t, db.gotFilters.OrderBy, 1)
 	assert.Equal(t, types.RecordOrderClause{Column: "created_at", Desc: true}, db.gotFilters.OrderBy[0])
+}
+
+// The Directory asserts the entries' Trust Manifests under the identifier its
+// catalogs name as host.identifier.
+func TestCatalogQueries_NameTheHostAsTrustContributor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg  config.HTTPGatewayConfig
+		want string
+	}{
+		"public_url":    {cfg: config.HTTPGatewayConfig{PublicURL: "https://ai-catalog.example"}, want: "https://ai-catalog.example"},
+		"no public_url": {want: catalogv1.GetCatalogUrnFor("host", "hostId")},
+		"catalog signing": {
+			cfg:  config.HTTPGatewayConfig{PublicURL: "https://ai-catalog.example", CatalogSigningKeyFile: "/keys/catalog.pem"},
+			want: "did:web:ai-catalog.example",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := &fakeCatalogDB{entries: []*catalogv1.CatalogEntry{entry("a")}}
+			ctrl := NewAIFinderController("hostId", db, servesEverything(), tc.cfg, nil)
+
+			_, err := ctrl.ListAgents(context.Background(), &catalogv1.ListAgentsRequest{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, db.gotFilters.TrustContributor)
+
+			db.gotFilters = types.CatalogFilters{}
+			_, _ = ctrl.GetAgent(context.Background(), &catalogv1.GetAgentRequest{Cid: "a"})
+
+			assert.Equal(t, tc.want, db.gotFilters.TrustContributor)
+
+			wellKnown, err := ctrl.GetWellKnownCatalog(context.Background(), &catalogv1.GetWellKnownCatalogRequest{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, wellKnown.GetCatalog().GetHost().GetIdentifier())
+		})
+	}
 }
 
 func TestListAgents_NextPageToken(t *testing.T) {
@@ -589,6 +625,19 @@ func TestWellKnown(t *testing.T) {
 	assertAICatalogWire(t, catalog)
 }
 
+// A signed catalog names its signer, the did:web of the public URL, as host,
+// which AI Catalog's catalog profile requires for operator attribution.
+func TestWellKnown_SignedCatalogHostIsTheOperatorDID(t *testing.T) {
+	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{}, servesEverything(), config.HTTPGatewayConfig{
+		PublicURL:             "https://ai-catalog.example",
+		CatalogSigningKeyFile: "/keys/catalog.pem",
+	}, nil)
+
+	resp, err := ctrl.GetWellKnownCatalog(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, "did:web:ai-catalog.example", resp.GetCatalog().GetHost().GetIdentifier())
+}
+
 func TestGetCatalog(t *testing.T) {
 	db := &fakeCatalogDB{entries: []*catalogv1.CatalogEntry{entry("a"), entry("b")}}
 	ctrl := NewAIFinderController("hostId", db, servesEverything(), config.HTTPGatewayConfig{
@@ -692,6 +741,87 @@ func TestGetCatalog_PagingExtension(t *testing.T) {
 	require.NotNil(t, paging)
 	assert.NotEmpty(t, paging.GetStructValue().AsMap()["nextPageToken"])
 	assertAICatalogWire(t, catalog)
+}
+
+// A request that names no page gets every matching entry. When they don't fit
+// one page, the catalog lists its pages as nested catalogs, and following
+// them reaches each entry once.
+func TestGetCatalog_IndexOfPages(t *testing.T) {
+	entries := make([]*catalogv1.CatalogEntry, 250)
+	for i := range entries {
+		entries[i] = entry(fmt.Sprintf("e%03d", i))
+	}
+
+	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{entries: entries}, servesEverything(), config.HTTPGatewayConfig{
+		PublicURL: "https://ai-catalog.example/",
+	}, nil)
+
+	resp, err := ctrl.GetCatalog(context.Background(), &catalogv1.GetCatalogRequest{Filter: "type=application/a2a-agent-card+json"})
+	require.NoError(t, err)
+
+	index := resp.GetCatalog()
+	require.Len(t, index.GetEntries(), 3)
+	assert.Equal(t, []string{"Entries 1-100 of 250", "Entries 101-200 of 250", "Entries 201-250 of 250"},
+		[]string{index.GetEntries()[0].GetDisplayName(), index.GetEntries()[1].GetDisplayName(), index.GetEntries()[2].GetDisplayName()})
+	assertAICatalogWire(t, index)
+
+	seen := map[string]int{}
+
+	for _, page := range index.GetEntries() {
+		assert.Equal(t, catalogv1.CatalogMediaType, page.GetType())
+		assert.Equal(t, page.GetUrl(), page.GetIdentifier())
+
+		pageURL, err := url.Parse(page.GetUrl())
+		require.NoError(t, err)
+		assert.Equal(t, "https://ai-catalog.example/v1/catalog", pageURL.Scheme+"://"+pageURL.Host+pageURL.Path)
+		assert.Equal(t, "type=application/a2a-agent-card+json", pageURL.Query().Get("filter"))
+
+		pageSize, err := strconv.ParseUint(pageURL.Query().Get("page_size"), 10, 32)
+		require.NoError(t, err)
+
+		resp, err := ctrl.GetCatalog(context.Background(), &catalogv1.GetCatalogRequest{
+			Filter:    pageURL.Query().Get("filter"),
+			PageSize:  uint32(pageSize),
+			PageToken: pageURL.Query().Get("page_token"),
+		})
+		require.NoError(t, err)
+
+		for _, e := range resp.GetCatalog().GetEntries() {
+			seen[e.GetIdentifier()]++
+		}
+	}
+
+	assert.Len(t, seen, 250)
+
+	for id, n := range seen {
+		assert.Equal(t, 1, n, id)
+	}
+}
+
+// The index's page URLs keep the request's order, so its pages split the same
+// sequence of entries.
+func TestGetCatalog_IndexPagesKeepTheOrder(t *testing.T) {
+	entries := make([]*catalogv1.CatalogEntry, 150)
+	for i := range entries {
+		entries[i] = entry(fmt.Sprintf("e%03d", i))
+	}
+
+	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{entries: entries}, servesEverything(), config.HTTPGatewayConfig{
+		PublicURL: "https://ai-catalog.example",
+	}, nil)
+
+	resp, err := ctrl.GetCatalog(context.Background(), &catalogv1.GetCatalogRequest{
+		Filter:  "type=application/a2a-agent-card+json",
+		OrderBy: "name DESC",
+	})
+	require.NoError(t, err)
+	require.Len(t, resp.GetCatalog().GetEntries(), 2)
+
+	for _, page := range resp.GetCatalog().GetEntries() {
+		pageURL, err := url.Parse(page.GetUrl())
+		require.NoError(t, err)
+		assert.Equal(t, "name DESC", pageURL.Query().Get("order_by"))
+	}
 }
 
 // fakeStoreAPI implements types.StoreAPI for testing.

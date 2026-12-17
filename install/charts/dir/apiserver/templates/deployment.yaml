@@ -103,7 +103,7 @@ spec:
             {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ include "chart.imageRef" (dict "image" .Values.image "tag" (.Values.image.tag | default .Chart.AppVersion)) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: grpc
@@ -192,6 +192,11 @@ spec:
             - name: tmp-data
               mountPath: /tmp
             {{- end }}
+            {{- if (.Values.httpGateway.catalogSigning | default dict).existingSecret }}
+            - name: catalog-signing-key
+              mountPath: /etc/agntcy/dir/catalog-signing
+              readOnly: true
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -256,6 +261,16 @@ spec:
         - name: routing-data
           persistentVolumeClaim:
             claimName: {{ include "chart.fullname" . }}-pvc
+        {{- end }}
+        {{- with (.Values.httpGateway.catalogSigning | default dict) }}
+        {{- if .existingSecret }}
+        - name: catalog-signing-key
+          secret:
+            secretName: {{ .existingSecret }}
+            items:
+              - key: {{ .key | default "catalog-signing-key.pem" }}
+                path: key.pem
+        {{- end }}
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

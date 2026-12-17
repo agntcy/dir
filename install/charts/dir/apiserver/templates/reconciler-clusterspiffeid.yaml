@@ -19,7 +19,7 @@ spec:
       values:
       - reconciler
   workloadSelectorTemplates:
-    - k8s:pod-image:{{ .Values.reconciler.image.repository }}:{{ .Values.reconciler.image.tag }}
+    - k8s:pod-image:{{ include "chart.imageSelector" (dict "image" .Values.reconciler.image "tag" .Values.reconciler.image.tag) }}
     - k8s:sa:{{ include "chart.serviceAccountName" . }}
   spiffeIDTemplate: {{ "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}" }}
   autoPopulateDNSNames: true

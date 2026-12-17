@@ -9,6 +9,10 @@ type CatalogFilters struct {
 	RecordFilters
 	MediaTypeFilters []MediaTypeFilter
 	TagFilters       []TagFilter
+
+	// TrustContributor is not a filter: it names this Directory as the
+	// contributor of the entries' Trust Manifests.
+	TrustContributor string
 }
 
 type MediaTypeFilter struct {
@@ -58,6 +62,14 @@ func CatalogFiltersFromOptions(opts ...CatalogQueryOption) (*CatalogFilters, err
 func WithMediaTypeFilters(filters ...MediaTypeFilter) CatalogFilterOption {
 	return func(cfg *CatalogFilters) {
 		cfg.MediaTypeFilters = append(cfg.MediaTypeFilters, filters...)
+	}
+}
+
+// WithTrustContributor names this Directory, as its catalogs' host.identifier
+// does, as the contributor of the entries' Trust Manifests.
+func WithTrustContributor(contributor string) CatalogFilterOption {
+	return func(cfg *CatalogFilters) {
+		cfg.TrustContributor = contributor
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
@@ -164,6 +165,11 @@ func (c *aiFinderController) GetWellKnownCatalog(ctx context.Context, _ *catalog
 
 // GetCatalog returns an AI Catalog document for one page of entries matching
 // the same filter, order, and paging arguments as ListAgents.
+//
+// A request that names no page asks for every matching entry: they come in one
+// document when they fit a page, otherwise as an index that lists each page as
+// a nested catalog. AI Catalog has no paging of its own, so this is how a
+// spec client reaches them all.
 func (c *aiFinderController) GetCatalog(ctx context.Context, req *catalogv1.GetCatalogRequest) (*catalogv1.GetCatalogResponse, error) {
 	if req == nil {
 		req = &catalogv1.GetCatalogRequest{}
@@ -171,9 +177,20 @@ func (c *aiFinderController) GetCatalog(ctx context.Context, req *catalogv1.GetC
 
 	aiFinderLogger.Debug("GetCatalog called", "filter", req.GetFilter(), "order_by", req.GetOrderBy(), "page_size", req.GetPageSize())
 
-	entries, nextPageToken, _, err := c.listCatalogPage(ctx, req.GetFilter(), req.GetOrderBy(), req.GetPageSize(), req.GetPageToken())
+	everything := req.GetPageSize() == 0 && req.GetPageToken() == ""
+
+	pageSize := req.GetPageSize()
+	if everything {
+		pageSize = catalogPageSize
+	}
+
+	entries, nextPageToken, totalCount, err := c.listCatalogPage(ctx, req.GetFilter(), req.GetOrderBy(), pageSize, req.GetPageToken())
 	if err != nil {
 		return nil, err
+	}
+
+	if everything && nextPageToken != "" {
+		return &catalogv1.GetCatalogResponse{Catalog: c.catalogIndex(req.GetFilter(), req.GetOrderBy(), totalCount)}, nil
 	}
 
 	if entries == nil {
@@ -198,6 +215,52 @@ func (c *aiFinderController) GetCatalog(ctx context.Context, req *catalogv1.GetC
 	return &catalogv1.GetCatalogResponse{Catalog: catalog}, nil
 }
 
+// catalogIndex lists the pages of a catalog that has more entries than fit one
+// page, each as a nested catalog whose URL names the page.
+func (c *aiFinderController) catalogIndex(filter, orderBy string, total uint32) *catalogv1.AICatalog {
+	pages := (total + catalogPageSize - 1) / catalogPageSize
+	entries := make([]*catalogv1.CatalogEntry, 0, pages)
+
+	for page := range pages {
+		first := page*catalogPageSize + 1
+		last := min(first+catalogPageSize-1, total)
+		pageURL := c.catalogPageURL(filter, orderBy, int(page*catalogPageSize))
+
+		entries = append(entries, &catalogv1.CatalogEntry{
+			Identifier:  pageURL,
+			DisplayName: fmt.Sprintf("Entries %d-%d of %d", first, last, total),
+			Type:        catalogv1.CatalogMediaType,
+			Artifact:    &catalogv1.CatalogEntry_Url{Url: pageURL},
+		})
+	}
+
+	return &catalogv1.AICatalog{
+		SpecVersion: wellKnownSpecVersion,
+		Host:        c.catalogHost(),
+		Entries:     entries,
+	}
+}
+
+// catalogPageURL builds an absolute URL for one page of GET /v1/catalog.
+func (c *aiFinderController) catalogPageURL(filter, orderBy string, offset int) string {
+	v := url.Values{}
+	if filter != "" {
+		v.Set("filter", filter)
+	}
+
+	if orderBy != "" {
+		v.Set("order_by", orderBy)
+	}
+
+	v.Set("page_size", strconv.FormatUint(uint64(catalogPageSize), 10))
+
+	if offset > 0 {
+		v.Set("page_token", encodePageToken(offset))
+	}
+
+	return fmt.Sprintf("%s/v1/catalog?%s", strings.TrimRight(c.cfg.PublicURL, "/"), v.Encode())
+}
+
 // GetAgent returns a single CatalogEntry by CID.
 func (c *aiFinderController) GetAgent(ctx context.Context, req *catalogv1.GetAgentRequest) (*catalogv1.GetAgentResponse, error) {
 	if req == nil {
@@ -218,6 +281,7 @@ func (c *aiFinderController) GetAgent(ctx context.Context, req *catalogv1.GetAge
 	entries, _, err := c.db.GetCatalogEntries(
 		types.WithCIDs(cid),
 		types.WithLimit(1),
+		types.WithTrustContributor(c.hostIdentifier()),
 	)
 	if err != nil {
 		aiFinderLogger.Error("failed to load catalog entry", "cid", cid, "error", err)
@@ -312,15 +376,28 @@ func (c *aiFinderController) ExportAgent(ctx context.Context, req *catalogv1.Exp
 
 // catalogHost identifies the directory operator on served AI Catalog documents.
 func (c *aiFinderController) catalogHost() *catalogv1.HostInfo {
-	identifier := c.cfg.PublicURL
-	if identifier == "" {
-		identifier = catalogv1.GetCatalogUrnFor("host", c.hostId)
-	}
-
 	return &catalogv1.HostInfo{
 		DisplayName: wellKnownHostDisplayName,
-		Identifier:  &identifier,
+		Identifier:  new(c.hostIdentifier()),
 	}
+}
+
+// hostIdentifier is this Directory's identity on the AI Catalog documents it
+// serves: their host.identifier and the contributor of their Trust Manifests.
+// When the gateway signs the documents, it is the signer's did:web, as AI
+// Catalog's catalog profile requires.
+func (c *aiFinderController) hostIdentifier() string {
+	if c.cfg.CatalogSigningKeyFile != "" {
+		if did, err := c.cfg.OperatorDID(); err == nil {
+			return did
+		}
+	}
+
+	if c.cfg.PublicURL != "" {
+		return c.cfg.PublicURL
+	}
+
+	return catalogv1.GetCatalogUrnFor("host", c.hostId)
 }
 
 // nestedCatalogEntry is a well-known pointer at a filtered GET /v1/catalog document.
@@ -391,7 +468,7 @@ func (c *aiFinderController) listCatalogPage(ctx context.Context, filter, orderB
 		return nil, "", 0, status.Error(codes.Internal, "failed to count catalog entries") //nolint:wrapcheck
 	}
 
-	entries, hasMore, err := c.db.GetCatalogEntries(opts...)
+	entries, hasMore, err := c.db.GetCatalogEntries(append(opts, types.WithTrustContributor(c.hostIdentifier()))...)
 	if err != nil {
 		aiFinderLogger.Error("failed to list catalog entries", "error", err)
 

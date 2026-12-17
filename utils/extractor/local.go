@@ -68,7 +68,7 @@ func Load(cfg Config, opts ...sdk.Option) (*sdk.Extractor, error) {
 	}
 
 	if !IsProvisioned(cfg) {
-		return nil, fmt.Errorf("OASF extractor not provisioned at %s; run `dirctl init` first", cfg.AssetDir)
+		return nil, newNotProvisionedError("OASF extractor not provisioned at %s; run `dirctl init` first", cfg.AssetDir)
 	}
 
 	base := []sdk.Option{
