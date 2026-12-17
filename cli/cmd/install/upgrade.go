@@ -12,6 +12,7 @@ import (
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/cli/internal/agentcfg"
 	"github.com/agntcy/dir/cli/internal/agentinstall"
+	"github.com/agntcy/dir/cli/internal/artifactfetch"
 	"github.com/agntcy/dir/cli/internal/dirpkg"
 	"github.com/agntcy/dir/cli/internal/pkgstate"
 	"github.com/agntcy/dir/cli/internal/pkgupdate"
@@ -77,6 +78,7 @@ func init() {
 	flags.BoolVar(&upgradeFlags.pre, "pre", false, "Consider prerelease versions")
 	flags.BoolVar(&upgradeFlags.includePinned, "include-pinned", false,
 		"Upgrade pinned packages too, keeping their pins")
+	artifactfetch.AddFlags(flags, &opts.artifacts)
 }
 
 func runUpgrade(cmd *cobra.Command, args []string) error {
@@ -595,7 +597,7 @@ func deriveUpgrade(cmd *cobra.Command, target upgradeTarget) (agentinstall.Artif
 		return agentinstall.Artifacts{}, fmt.Errorf("pull %s: %w", target.cid, err)
 	}
 
-	return agentinstall.DeriveArtifacts(rec) //nolint:wrapcheck // DeriveArtifacts names the module problem.
+	return deriveArtifacts(cmd.Context(), rec)
 }
 
 // applyUpgrades reconciles every step and returns the outcomes twice over: kept

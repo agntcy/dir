@@ -4,6 +4,7 @@
 package exportfmt
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"sort"
@@ -37,8 +38,9 @@ const (
 	FormatOASF             = "oasf"
 	FormatA2A              = "a2a"
 	FormatAgentSkill       = "agent-skill"
-	FormatAgentSkillBundle = "agent-skill-bundle"
+	FormatAgentSkillBundle = "agent-skill-bundle" // alias of agent-skill, which writes bundles too; the gateway UI still asks for it
 	FormatSkill            = "skill"
+	FormatMCP              = "mcp"
 	FormatMCPGHCopiot      = "mcp-ghcopilot"
 	FormatMCPClaudeCode    = "mcp-claudecode"
 	FormatMCPCursor        = "mcp-cursor"
@@ -88,6 +90,16 @@ func KnownFormats() []string {
 	sort.Strings(names)
 
 	return names
+}
+
+// ExtensionFor returns the file extension of out, which f wrote: ExtGzip for a
+// gzip archive, as agent-skill writes for a skill bundle, else f's own.
+func ExtensionFor(f Formatter, out []byte) string {
+	if bytes.HasPrefix(out, []byte{0x1f, 0x8b}) {
+		return ExtGzip
+	}
+
+	return f.FileExtension()
 }
 
 // ContentTypeForExtension returns the MIME content type for a file extension.
