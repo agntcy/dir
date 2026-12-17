@@ -110,7 +110,9 @@ The same bytes have the same digest wherever they appear, so a `digest=` search 
 
 ## Scans
 
-The reconciler's scanners read the payload from the module artifact, and fetch linked payloads the same way `dirctl` does. Records from before OASF 1.2.0, which have no artifact, are scanned from their module data as before.
+The reconciler's A2A, MCP and Agent Skill scanners read the payload from the module artifact. A linked payload is fetched with the scanners' own fetcher, under its size limit and its `allow_private_endpoints` and `allow_insecure_transport` settings, and checked against the artifact's digest and size. With `disable_endpoint_scan`, linked payloads are not fetched, so they are not scanned. Records from before OASF 1.2.0, which have no artifact, are scanned from their module data as before.
+
+The web UI shows an entry's document by fetching its `url`, with the digest next to it.
 
 ## Related documentation
 
