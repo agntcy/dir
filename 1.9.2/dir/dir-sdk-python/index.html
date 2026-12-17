@@ -2059,6 +2059,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery — find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#signing-and-verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2233,6 +2244,8 @@
       
         
       
+        
+      
     
     
     
@@ -2338,6 +2351,40 @@
     
   
     API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dir-mcp/" class="md-nav__link">
+        
+  
+  
+  
+    
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17.5 15.5c0 1.11-.89 2-2 2s-2-.89-2-2 .9-2 2-2 2 .9 2 2m-9-2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.89 2-2-.89-2-2-2M23 15v3c0 .55-.45 1-1 1h-1v1c0 1.11-.89 2-2 2H5a2 2 0 0 1-2-2v-1H2c-.55 0-1-.45-1-1v-3c0-.55.45-1 1-1h1c0-3.87 3.13-7 7-7h1V5.73c-.6-.34-1-.99-1-1.73 0-1.1.9-2 2-2s2 .9 2 2c0 .74-.4 1.39-1 1.73V7h1c3.87 0 7 3.13 7 7h1c.55 0 1 .45 1 1m-2 1h-2v-2c0-2.76-2.24-5-5-5h-4c-2.76 0-5 2.24-5 5v2H3v1h2v3h14v-3h2z"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP Server
   
 
     
@@ -2619,6 +2666,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery — find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#signing-and-verification" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2805,7 +2863,7 @@
 <h1 id="python-sdk">Python SDK</h1>
 <p><a href="https://pypi.org/project/agntcy-dir/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/agntcy-dir.svg" /></a></p>
 <p>The Directory Python SDK (<code>agntcy-dir</code>) provides a high-level client for interacting with the
-Directory gRPC API from Python 3.10+ applications.</p>
+Directory gRPC API from Python 3.11+ applications.</p>
 <p>Source and issue tracker: <a href="https://github.com/agntcy/dir-sdk-python">github.com/agntcy/dir-sdk-python</a></p>
 <h2 id="features">Features</h2>
 <table>
@@ -2873,6 +2931,8 @@ Directory gRPC API from Python 3.10+ applications.</p>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_SERVER_ADDRESS</span><span class="o">=</span><span class="s2">&quot;localhost:8888&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_AUTH_MODE</span><span class="o">=</span><span class="s2">&quot;x509&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_SPIFFE_SOCKET_PATH</span><span class="o">=</span><span class="s2">&quot;/tmp/agent.sock&quot;</span>
+<span class="c1"># Seconds to wait for SPIRE to issue the first X.509-SVID (default 30)</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_SPIFFE_SVID_TIMEOUT</span><span class="o">=</span><span class="s2">&quot;30&quot;</span>
 
 <span class="c1"># JWT / SPIFFE</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DIRECTORY_CLIENT_AUTH_MODE</span><span class="o">=</span><span class="s2">&quot;jwt&quot;</span>
@@ -3027,6 +3087,31 @@ endpoints), not to the gRPC TLS connection to the Directory server.</p>
 <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">stream</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
 </code></pre></div>
+<h3 id="runtime-discovery-find-running-workloads">Runtime discovery — find running workloads</h3>
+<p><code>RuntimeClient</code> talks to the runtime discovery API (<code>agntcy.dir.runtime.v1.DiscoveryService</code>) served
+by <a href="https://github.com/agntcy/dir-runtime">dir-runtime</a> and <code>dirctl daemon</code>. It connects to
+dir-runtime's own address (<code>localhost:8888</code> by default), separately from <code>Client</code>, so Directory
+credentials are never sent to it.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">agntcy.dir_sdk.client</span><span class="w"> </span><span class="kn">import</span> <span class="n">RuntimeClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">agntcy.dir_sdk.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">runtime_v1</span>
+
+<span class="n">client</span> <span class="o">=</span> <span class="n">RuntimeClient</span><span class="p">(</span><span class="s2">&quot;localhost:8888&quot;</span><span class="p">)</span>
+
+<span class="c1"># List workloads, optionally filtered by labels, runtime types and locator protocols</span>
+<span class="n">workloads</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">list_workloads</span><span class="p">(</span>
+    <span class="n">runtime_v1</span><span class="o">.</span><span class="n">ListWorkloadsRequest</span><span class="p">(</span>
+        <span class="n">labels</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;org.agntcy/discover&quot;</span><span class="p">:</span> <span class="s2">&quot;true&quot;</span><span class="p">},</span>
+        <span class="n">runtime_types</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;kubernetes&quot;</span><span class="p">],</span>
+        <span class="n">locator_protocols</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;tcp&quot;</span><span class="p">],</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">workloads</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">w</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">w</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="p">[</span><span class="n">loc</span><span class="o">.</span><span class="n">url</span> <span class="k">for</span> <span class="n">loc</span> <span class="ow">in</span> <span class="n">w</span><span class="o">.</span><span class="n">locators</span><span class="p">])</span>
+
+<span class="c1"># Get one workload by hostname or ID</span>
+<span class="n">workload</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get_workload</span><span class="p">(</span><span class="n">runtime_v1</span><span class="o">.</span><span class="n">GetWorkloadRequest</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">workloads</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="n">client</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
 <h3 id="signing-and-verification">Signing and verification</h3>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">agntcy.dir_sdk.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">core_v1</span><span class="p">,</span> <span class="n">sign_v1</span>
 
@@ -3083,7 +3168,7 @@ endpoints), not to the gRPC TLS connection to the Directory server.</p>
 <code>INVALID_ARGUMENT</code>.</p>
 <h2 id="prerequisites">Prerequisites</h2>
 <ul>
-<li>Python 3.10 or higher</li>
+<li>Python 3.11 or higher</li>
 <li><a href="https://github.com/astral-sh/uv">uv</a> package manager</li>
 <li>A running Directory server — see <a href="../dir-quickstart/">Quickstart</a> or
   <a href="../dir-deployment-kubernetes/">Kubernetes Deployment</a></li>

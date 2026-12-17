@@ -2216,6 +2216,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery: find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#events-real-time-streaming" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2311,6 +2322,8 @@
   
     
     
+      
+        
       
         
       
@@ -2421,6 +2434,40 @@
     
   
     API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dir-mcp/" class="md-nav__link">
+        
+  
+  
+  
+    
+  
+  
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17.5 15.5c0 1.11-.89 2-2 2s-2-.89-2-2 .9-2 2-2 2 .9 2 2m-9-2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.89 2-2-.89-2-2-2M23 15v3c0 .55-.45 1-1 1h-1v1c0 1.11-.89 2-2 2H5a2 2 0 0 1-2-2v-1H2c-.55 0-1-.45-1-1v-3c0-.55.45-1 1-1h1c0-3.87 3.13-7 7-7h1V5.73c-.6-.34-1-.99-1-1.73 0-1.1.9-2 2-2s2 .9 2 2c0 .74-.4 1.39-1 1.73V7h1c3.87 0 7 3.13 7 7h1c.55 0 1 .45 1 1m-2 1h-2v-2c0-2.76-2.24-5-5-5h-4c-2.76 0-5 2.24-5 5v2H3v1h2v3h14v-3h2z"/></svg>
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP Server
   
 
     
@@ -2791,6 +2838,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#runtime-discovery-find-running-workloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runtime discovery: find running workloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#events-real-time-streaming" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3012,6 +3070,10 @@ snake_case method names.</p>
 <td><code>create_sync</code>, <code>list_syncs</code>, <code>get_sync</code>, <code>delete_sync</code></td>
 </tr>
 <tr>
+<td>Runtime discovery</td>
+<td><code>RuntimeService::connect</code>, <code>get_workload</code>, <code>list_workloads</code> (separate dir-runtime address)</td>
+</tr>
+<tr>
 <td>Events</td>
 <td><code>listen</code> (returns a <code>tonic::Streaming</code>)</td>
 </tr>
@@ -3071,6 +3133,11 @@ cargo<span class="w"> </span>add<span class="w"> </span>serde_json
 <td><code>DIRECTORY_CLIENT_SPIFFE_SOCKET_PATH</code></td>
 <td>SPIFFE Workload API socket path (<code>x509</code>, <code>jwt</code>)</td>
 <td><code>""</code></td>
+</tr>
+<tr>
+<td><code>DIRECTORY_CLIENT_SPIFFE_SVID_TIMEOUT</code></td>
+<td>Seconds to wait for the first X.509-SVID (<code>x509</code>)</td>
+<td><code>30</code></td>
 </tr>
 <tr>
 <td><code>DIRECTORY_CLIENT_JWT_AUDIENCE</code></td>
@@ -3217,6 +3284,10 @@ cargo<span class="w"> </span>add<span class="w"> </span>serde_json
 <span class="w">    </span><span class="o">..</span><span class="n">Config</span><span class="p">::</span><span class="n">from_env</span><span class="p">()</span><span class="o">?</span>
 <span class="p">};</span>
 </code></pre></div>
+<p><code>Client::new</code> waits for SPIRE to issue the first X.509-SVID, up to
+<code>spiffe_svid_timeout</code> seconds. The client then follows the Workload API's
+updates: when SPIRE rotates the SVID or the trust bundle, new connections use
+the new one, so a long-lived client keeps working.</p>
 <h3 id="jwt-spiffe">JWT / SPIFFE</h3>
 <div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="n">config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Config</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">server_address</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;localhost:8888&quot;</span><span class="p">.</span><span class="n">into</span><span class="p">(),</span>
@@ -3383,6 +3454,30 @@ with <code>RecordQueryType::Annotation</code> and a value such as <code>"env:pro
 <span class="w">    </span><span class="p">.</span><span class="k">await</span><span class="o">?</span><span class="p">;</span>
 <span class="fm">println!</span><span class="p">(</span><span class="s">&quot;verified: {}&quot;</span><span class="p">,</span><span class="w"> </span><span class="n">info</span><span class="p">.</span><span class="n">verified</span><span class="p">);</span>
 </code></pre></div>
+<h3 id="runtime-discovery-find-running-workloads">Runtime discovery: find running workloads</h3>
+<p><code>RuntimeService</code> talks to the runtime discovery API (<code>agntcy.dir.runtime.v1.DiscoveryService</code>)
+served by <a href="https://github.com/agntcy/dir-runtime">dir-runtime</a> and <code>dirctl daemon</code>. It connects to
+dir-runtime's own address, separately from <code>Client</code>, so Directory credentials are never sent to it.</p>
+<div class="highlight"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">agntcy_dir</span><span class="p">::</span><span class="n">client</span><span class="p">::</span><span class="n">services</span><span class="p">::</span><span class="n">RuntimeService</span><span class="p">;</span>
+<span class="k">use</span><span class="w"> </span><span class="n">agntcy_dir</span><span class="p">::</span><span class="n">models</span><span class="p">::</span><span class="n">runtime_v1</span><span class="p">::{</span><span class="n">GetWorkloadRequest</span><span class="p">,</span><span class="w"> </span><span class="n">ListWorkloadsRequest</span><span class="p">};</span>
+
+<span class="kd">let</span><span class="w"> </span><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">RuntimeService</span><span class="p">::</span><span class="n">connect</span><span class="p">(</span><span class="s">&quot;localhost:8888&quot;</span><span class="p">).</span><span class="k">await</span><span class="o">?</span><span class="p">;</span>
+
+<span class="c1">// List workloads, optionally filtered by labels, runtime types and locator protocols</span>
+<span class="kd">let</span><span class="w"> </span><span class="n">workloads</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">runtime</span>
+<span class="w">    </span><span class="p">.</span><span class="n">list_workloads</span><span class="p">(</span><span class="n">ListWorkloadsRequest</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">labels</span><span class="p">:</span><span class="w"> </span><span class="p">[(</span><span class="s">&quot;org.agntcy/discover&quot;</span><span class="p">.</span><span class="n">to_string</span><span class="p">(),</span><span class="w"> </span><span class="s">&quot;true&quot;</span><span class="p">.</span><span class="n">to_string</span><span class="p">())].</span><span class="n">into</span><span class="p">(),</span>
+<span class="w">        </span><span class="n">runtime_types</span><span class="p">:</span><span class="w"> </span><span class="nc">vec</span><span class="o">!</span><span class="p">[</span><span class="s">&quot;kubernetes&quot;</span><span class="p">.</span><span class="n">into</span><span class="p">()],</span>
+<span class="w">        </span><span class="n">locator_protocols</span><span class="p">:</span><span class="w"> </span><span class="nc">vec</span><span class="o">!</span><span class="p">[</span><span class="s">&quot;tcp&quot;</span><span class="p">.</span><span class="n">into</span><span class="p">()],</span>
+<span class="w">        </span><span class="o">..</span><span class="nb">Default</span><span class="p">::</span><span class="n">default</span><span class="p">()</span>
+<span class="w">    </span><span class="p">})</span>
+<span class="w">    </span><span class="p">.</span><span class="k">await</span><span class="o">?</span><span class="p">;</span>
+
+<span class="c1">// Get one workload by hostname or ID</span>
+<span class="kd">let</span><span class="w"> </span><span class="n">workload</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">runtime</span>
+<span class="w">    </span><span class="p">.</span><span class="n">get_workload</span><span class="p">(</span><span class="n">GetWorkloadRequest</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">id</span><span class="p">:</span><span class="w"> </span><span class="nc">workloads</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">id</span><span class="p">.</span><span class="n">clone</span><span class="p">()</span><span class="w"> </span><span class="p">})</span>
+<span class="w">    </span><span class="p">.</span><span class="k">await</span><span class="o">?</span><span class="p">;</span>
+</code></pre></div>
 <h3 id="events-real-time-streaming">Events: real-time streaming</h3>
 <p><code>listen</code> returns the <code>tonic::Streaming</code> directly, so you consume events as they arrive:</p>
 <div class="highlight"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">agntcy_dir</span><span class="p">::</span><span class="n">models</span><span class="p">::</span><span class="n">events_v1</span><span class="p">::</span><span class="n">ListenRequest</span><span class="p">;</span>
@@ -3466,7 +3561,7 @@ exposes one:</p>
 <div class="highlight"><pre><span></span><code><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">store</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">store_service</span><span class="p">().</span><span class="n">client</span><span class="p">();</span>
 </code></pre></div>
 <p>Generated models live under <code>agntcy_dir::models</code>, for example <code>core_v1</code>, <code>routing_v1</code>,
-<code>search_v1</code>, <code>sign_v1</code>, <code>store_v1</code>, <code>events_v1</code>, and <code>identity_v1</code>.</p>
+<code>search_v1</code>, <code>sign_v1</code>, <code>store_v1</code>, <code>events_v1</code>, <code>identity_v1</code>, and <code>runtime_v1</code>.</p>
 <h2 id="error-handling">Error handling</h2>
 <p>All methods return <code>agntcy_dir::Result&lt;T&gt;</code>. <code>agntcy_dir::Error</code> has one variant per failure
 class: <code>Config</code>, <code>Rpc</code>, <code>Transport</code>, <code>Auth</code>, <code>OAuth</code>, <code>Sign</code>, <code>Verify</code>, <code>InvalidArgument</code>, <code>Io</code>,
