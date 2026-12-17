@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -530,4 +531,43 @@ func TestEmbeddedZot(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, zotIsReady)
+}
+
+// TestRunEmbeddedZotPortInUseShutsDownOnce asserts that an embedded zot whose
+// port is already taken stops without shutting the controller down twice: the
+// second Shutdown closes the metrics stop channel again and panics with
+// "close of closed channel". The returned context must also carry the bind
+// error as its cause so the daemon exits nonzero.
+func TestRunEmbeddedZotPortInUseShutsDownOnce(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		_ = listener.Close()
+	})
+
+	// The controller keeps cache.db open for the life of the process, so a
+	// t.TempDir would fail to remove it on Windows.
+	rootDirectory, err := os.MkdirTemp("", "dir-embedded-zot-") //nolint:usetesting // t.TempDir fails its cleanup on Windows, see above
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		_ = os.RemoveAll(rootDirectory)
+	})
+
+	ctx := runEmbeddedZot(context.Background(), listener.Addr().String(), rootDirectory)
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(30 * time.Second):
+		t.Fatal("embedded zot did not stop after failing to bind its port")
+	}
+
+	// On the buggy code the goroutine waiting on ctx.Done calls Shutdown a
+	// second time right after cancellation, which panics.
+	time.Sleep(100 * time.Millisecond)
+
+	cause := context.Cause(ctx)
+	require.Error(t, cause)
+	require.NotErrorIs(t, cause, context.Canceled)
 }
