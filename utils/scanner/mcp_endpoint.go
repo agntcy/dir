@@ -26,15 +26,18 @@ var endpointSubcommands = []string{"remote", "prompts", "resources", "instructio
 // runEndpointScan scans the live MCP endpoints the record declares, merging
 // the findings into one result. The endpoints are the record's own remote
 // connections followed by the remotes of the MCP server cards its AI Catalog
-// entries point to by url. Endpoint and card URLs come from
-// publisher-controlled record data, so each URL is validated before it is
-// fetched or reaches mcp-scanner.
+// entries point to by url. A server.json the MCP module's artifact only links
+// to is fetched first. Endpoint and card URLs come from publisher-controlled
+// record data, so each URL is validated before it is fetched or reaches
+// mcp-scanner.
 //
 // This phase never returns an error: an unreachable endpoint, an auth failure,
 // an unusable card, or a rejected URL is recorded as a skipped invocation with
 // a warning logged, so one bad endpoint never blocks the others or the source
 // scan.
 func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult) {
+	record, results := embedLinkedArtifact(ctx, r.fetch, record, mcpModuleName, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport)
+
 	located := locateEndpoints(record)
 
 	seen := make(map[string]struct{}, len(located))
@@ -42,8 +45,9 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 		seen[ep.url] = struct{}{}
 	}
 
-	referenced, results := r.resolveCardReferences(ctx, recordCatalogReferences(record, catalogTypeMCPCard), seen)
+	referenced, unusable := r.resolveCardReferences(ctx, recordCatalogReferences(record, catalogTypeMCPCard), seen)
 	located = append(located, referenced...)
+	results = append(results, unusable...)
 
 	if len(located) == 0 && len(results) == 0 {
 		skipped := &ScanResult{
@@ -452,8 +456,9 @@ type locatedEndpoint struct {
 }
 
 // locateEndpoints decodes the record and returns every remote-capable MCP
-// connection, in record order. A module's own connections come before those of
-// the catalog entries it carries. A repeated URL keeps the first connection.
+// connection, in record order: the remotes of an MCP module's server.json, or
+// a module's own connections, come before those of the catalog entries it
+// carries. A repeated URL keeps the first connection.
 func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 	if record == nil {
 		return nil
@@ -488,7 +493,7 @@ func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 	}
 
 	for moduleIndex, mod := range decoded.GetV1().GetModules() {
-		add(fmt.Sprintf("/modules/%d", moduleIndex), remoteConnections(mod.GetData(), "connections"))
+		add(fmt.Sprintf("/modules/%d", moduleIndex), remoteConnections(mcpServer(moduleIndex, mod), "connections", "remotes"))
 
 		for _, entry := range catalogEntries(moduleIndex, mod, catalogTypeMCPCard) {
 			// An MCP server card lists remotes; Directory projects a record
