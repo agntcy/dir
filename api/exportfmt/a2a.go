@@ -25,7 +25,7 @@ func (f *a2aFormatter) Format(record *corev1.Record) ([]byte, error) {
 
 	// The card is the module's artifact, written as stored, so its bytes match
 	// the artifact's digest.
-	if payload, ok, err := storedPayload(record, translator.A2AModuleName); ok || err != nil {
+	if payload, ok, err := artifactPayload(record, translator.A2AModuleName); ok || err != nil {
 		return payload, err
 	}
 
