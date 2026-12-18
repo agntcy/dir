@@ -31,8 +31,8 @@ Supported channels — offer the user the choice where more than one applies
   the binary for the user's OS/arch from
   <https://github.com/agntcy/dir/releases>.
 
-  - Linux / macOS (amd64 + arm64): extract, `chmod +x dirctl`, place it on
-    `PATH`.
+  - Linux (amd64 + arm64) / macOS (arm64 only; there is no Intel build):
+    extract, `chmod +x dirctl`, place it on `PATH`.
   - Windows (amd64 + arm64): run
     `irm https://raw.githubusercontent.com/agntcy/dir/main/install.ps1 | iex`,
     or download `dirctl-<tag>-windows-<arch>.zip` and save `dirctl.exe` in a
