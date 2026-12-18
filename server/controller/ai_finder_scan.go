@@ -182,7 +182,7 @@ func withoutDirectoryData(entry *catalogv1.CatalogEntry) *catalogv1.CatalogEntry
 
 	for key := range entry.GetExtensions() {
 		if strings.HasPrefix(key, directoryExtensionPrefix) {
-			delete(entry.Extensions, key)
+			delete(entry.GetExtensions(), key)
 		}
 	}
 

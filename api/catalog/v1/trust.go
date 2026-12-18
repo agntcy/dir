@@ -101,6 +101,7 @@ func catalogTrustManifests(signatures []coretypes.ObjectSignature, contributor, 
 			Digest:      new(digest),
 			Description: new("Signature over the record, verified by this Directory"),
 		}
+
 		if n := len(signatureBytes); n <= math.MaxUint32 {
 			attestation.Size = new(uint32(n))
 		}
