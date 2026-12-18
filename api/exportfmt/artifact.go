@@ -12,15 +12,17 @@ import (
 )
 
 // artifactPayload returns the payload the artifact of the record's module
-// named moduleName embeds, byte for byte: its data, or its json. Formats that
-// write a module's document as published (a2a, mcp) use it, so the bytes match
-// the artifact's digest. ok is false when the module has no artifact, as in
-// records from before OASF 1.2.0. A payload that is only linked fails with
-// descriptor.ErrNotEmbedded. Every error wraps ErrUnsupportedRecord.
+// named moduleName embeds: its data byte for byte, so it matches the
+// artifact's digest, or its json re-encoded (keys sorted), as descriptor.Payload
+// does. Formats that write a module's document as published (a2a, mcp) use it.
+// ok is false when the module has no artifact, as in records from before OASF
+// 1.2.0, or when the record cannot be decoded, so those fall back to module
+// data. A payload that is only linked fails with descriptor.ErrNotEmbedded.
+// Every error wraps ErrUnsupportedRecord.
 func artifactPayload(record *corev1.Record, moduleName string) ([]byte, bool, error) {
 	decoded, err := record.Decode()
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: %w", ErrUnsupportedRecord, err)
+		return nil, false, nil //nolint:nilerr // a record the decoder rejects has no artifact to read here
 	}
 
 	for _, module := range decoded.GetModules() {
