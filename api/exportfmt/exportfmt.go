@@ -41,6 +41,7 @@ const (
 	FormatAgentSkillBundle = "agent-skill-bundle" // alias of agent-skill, which writes bundles too; the gateway UI still asks for it
 	FormatSkill            = "skill"
 	FormatMCP              = "mcp"
+	FormatAICatalog        = "ai-catalog"
 	FormatMCPGHCopiot      = "mcp-ghcopilot"
 	FormatMCPClaudeCode    = "mcp-claudecode"
 	FormatMCPCursor        = "mcp-cursor"
