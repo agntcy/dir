@@ -6,8 +6,11 @@ package scanner
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	corev1 "github.com/agntcy/dir/api/core/v1"
@@ -204,5 +207,167 @@ func TestSkillRun_LinkedModuleSkill(t *testing.T) {
 
 	if got.Skipped || got.Partial {
 		t.Errorf("want a complete result, got skipped=%v partial=%v", got.Skipped, got.Partial)
+	}
+}
+
+// A linked AI Catalog is fetched and checked once, so its entries are named
+// and scanned as an embedded catalog's are.
+func TestEmbedLinkedCatalog(t *testing.T) {
+	t.Parallel()
+
+	const (
+		catalogURL = "https://acme.example/.well-known/ai-catalog.json"
+		entry      = "/modules/0/artifact/data/entries/0"
+	)
+
+	document := `{"specVersion":"1.0","entries":[{"identifier":"urn:acme:agent","version":"1.0.0","type":"` +
+		catalogTypeA2ACard + `","data":` + agentCard + `}]}`
+
+	tests := map[string]struct {
+		body    string
+		wantErr bool
+	}{
+		"matching digest": {body: document},
+		"digest mismatch": {body: document + " ", wantErr: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			record := artifactRecord(t, aiCatalogModuleName, nil, linkedArtifact(document, catalogURL))
+
+			got, err := embedLinkedCatalog(context.Background(), &fakeCardFetcher{bodies: map[string]string{catalogURL: tt.body}}, record, false, false)
+			if tt.wantErr {
+				if err == nil || got != record || CatalogEntryNames(got) != nil {
+					t.Errorf("want the record unchanged and an error, got err=%v names=%v", err, CatalogEntryNames(got))
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if name := CatalogEntryNames(got)[entry]; name != (CatalogEntryName{Identifier: "urn:acme:agent", Version: "1.0.0"}) {
+				t.Errorf("entry name = %+v", name)
+			}
+
+			_, invocations, err := runnerWithA2ACards(t, A2AConfig{}, &fakeCardFetcher{}).Run(context.Background(), got)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if counts := scannedTargets(invocations); counts[entry] != 1 {
+				t.Errorf("want the linked catalog's entry scanned once, got %v", counts)
+			}
+		})
+	}
+}
+
+// A sub-catalog a catalog links is fetched and checked once, so its entries
+// are named, under the sub-catalog's entry, and scanned with the catalog's.
+func TestEmbedSubCatalogs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		subURL = "https://acme.example/catalogs/tools.json"
+		nested = "/modules/0/artifact/data/entries/0/data/entries/0"
+	)
+
+	sub := `{"specVersion":"1.0","entries":[{"identifier":"urn:acme:agent","version":"1.0.0","type":"` +
+		catalogTypeA2ACard + `","data":` + agentCard + `}]}`
+	catalog := func(digest string) string {
+		return `{"specVersion":"1.0","entries":[{"identifier":"urn:acme:tools","type":"` + catalogTypeCatalog +
+			`","url":"` + subURL + `","digest":"` + digest + `"}]}`
+	}
+
+	tests := map[string]struct {
+		digest string
+		want   bool
+	}{
+		"matching digest": {digest: sha256Digest(sub), want: true},
+		"digest mismatch": {digest: sha256Digest(sub + " ")},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			record := artifactRecord(t, aiCatalogModuleName, nil, embeddedArtifact(catalog(tt.digest)))
+			got, unusable := embedSubCatalogs(context.Background(), &fakeCardFetcher{bodies: map[string]string{subURL: sub}}, record, false, false)
+
+			if !tt.want {
+				// Not scanned, and said so: a skipped result for the sub-catalog's entry.
+				if got != record || len(unusable) != 1 || unusable[0].Target != "/modules/0/artifact/data/entries/0" || !unusable[0].FailureReason.IsFailure() {
+					t.Errorf("want the record unchanged and the entry skipped, got %+v", unusable)
+				}
+
+				return
+			}
+
+			if len(unusable) != 0 {
+				t.Errorf("unusable = %+v", unusable)
+			}
+
+			name := CatalogEntryNames(got)[nested]
+			if name.Identifier != "urn:acme:agent" || name.SubCatalog == nil || name.SubCatalog.Identifier != "urn:acme:tools" {
+				t.Fatalf("sub-catalog entry name = %+v", name)
+			}
+
+			_, invocations, err := runnerWithA2ACards(t, A2AConfig{}, &fakeCardFetcher{}).Run(context.Background(), got)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if counts := scannedTargets(invocations); counts[nested] != 1 {
+				t.Errorf("want the sub-catalog's entry scanned once, got %v", counts)
+			}
+		})
+	}
+
+	// Nothing to fetch: the record is returned as is.
+	plain := artifactRecord(t, aiCatalogModuleName, nil, embeddedArtifact(sub))
+	if got, unusable := embedSubCatalogs(context.Background(), &fakeCardFetcher{}, plain, false, false); got != plain || unusable != nil {
+		t.Error("want a catalog with no sub-catalog returned as is")
+	}
+}
+
+func TestEmbedSubCatalogs_AtMostMaxSubCatalogs(t *testing.T) {
+	t.Parallel()
+
+	sub := `{"specVersion":"1.0","entries":[{"identifier":"urn:acme:agent","type":"` + catalogTypeA2ACard + `","data":` + agentCard + `}]}`
+	bodies := map[string]string{}
+	entries := make([]string, 0, maxSubCatalogs+2)
+
+	for i := range maxSubCatalogs + 2 {
+		url := fmt.Sprintf("https://acme.example/catalogs/%d.json", i)
+		bodies[url] = sub
+		entries = append(entries, `{"identifier":"urn:acme:tools-`+strconv.Itoa(i)+`","type":"`+catalogTypeCatalog+`","url":"`+url+`","digest":"`+sha256Digest(sub)+`"}`)
+	}
+
+	record := artifactRecord(t, aiCatalogModuleName, nil, embeddedArtifact(`{"specVersion":"1.0","entries":[`+strings.Join(entries, ",")+`]}`))
+	fetcher := &fakeCardFetcher{bodies: bodies}
+
+	got, unusable := embedSubCatalogs(context.Background(), fetcher, record, false, false)
+	if len(unusable) != 0 {
+		t.Fatalf("unusable = %+v", unusable)
+	}
+
+	if len(fetcher.calls) != maxSubCatalogs {
+		t.Errorf("want the first %d sub-catalogs fetched, got %d: %v", maxSubCatalogs, len(fetcher.calls), fetcher.calls)
+	}
+
+	read := 0
+
+	for _, name := range CatalogEntryNames(got) {
+		if name.SubCatalog != nil {
+			read++
+		}
+	}
+
+	if read != maxSubCatalogs {
+		t.Errorf("want the entries of %d sub-catalogs read, got %d", maxSubCatalogs, read)
 	}
 }

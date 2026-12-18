@@ -17,6 +17,17 @@ export interface ScanReportSummary {
 	/** Set on the manifests of AI Catalog entries. */
 	status?: ScanStatus;
 	findingCount?: number;
+	/** Set only by GET /v1/agents/{id}: the report's top findings, highest severity first. */
+	findings?: ScanFinding[];
+	/** Set only by GET /v1/agents/{id} for a scanned AI Catalog: the verdict on each of its entries. */
+	entries?: { identifier: string; version?: string; digest?: string; status?: ScanStatus; isSafe: boolean; maxSeverity: string; findingCount?: number }[];
+}
+
+export interface ScanFinding {
+	severity: string;
+	message: string;
+	/** The identifier of the catalog entry the finding came from. */
+	location?: string;
 }
 
 export interface ScanManifest {
@@ -98,7 +109,7 @@ export interface CatalogEntry {
 	description?: string;
 	tags?: string[];
 	updatedAt?: string;
-	trustManifest?: TrustManifest;
+	trustManifests?: TrustManifest[];
 	extensions?: Record<string, unknown>;
 }
 
@@ -125,12 +136,20 @@ export interface SkillManifest {
 	description?: string;
 }
 
+/** A Trust Manifest: who vouches for the entry, with what evidence. */
+/** This Directory's attestation of the record signatures one signer made, as GET /v1/agents serves it. */
 export interface TrustManifest {
+	contributor?: string;
+	/** Record signatures this Directory verified, each by URL and digest. */
+	attestations?: { type?: string; uri?: string; digest?: string; size?: number }[];
+	/** extensions['org.agntcy.dir.security.v1.Signer'] names the signer. */
+	extensions?: Record<string, Signer | undefined>;
+}
+
+/** A record signer: a key as its did:key, or a keyless signer's OIDC subject (a URI or mailto:) and issuer. */
+export interface Signer {
 	identity?: string;
-	identityType?: string;
-	signature?: string;
-	attestations?: unknown[];
-	provenance?: unknown[];
+	issuer?: string;
 }
 
 export interface ExportFormat {

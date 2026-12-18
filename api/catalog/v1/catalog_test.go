@@ -775,7 +775,7 @@ func TestRecordToCatalog_TrustManifestsFromSignatures(t *testing.T) {
 	attestation := manifests[0].GetAttestations()[1]
 	assert.Equal(t, "record-signature", attestation.GetType())
 	assert.Equal(t, uint32(len("payload")), attestation.GetSize())
-	assert.Equal(t, "data:application/vnd.dev.sigstore.bundle.v0.3+json;base64,"+payload, attestation.GetUri())
+	assert.True(t, strings.HasSuffix(attestation.GetUri(), "/signatures/"+attestation.GetDigest()), attestation.GetUri())
 	assert.Equal(t, "sha256:239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5", attestation.GetDigest())
 	assert.Empty(t, manifests[0].GetProvenance())
 

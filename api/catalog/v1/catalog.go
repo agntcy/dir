@@ -54,6 +54,10 @@ const (
 	UsageMetricsExtensionKey  = "org.agntcy.dir.usage.v1.Metrics"
 	CatalogPagingExtensionKey = "org.agntcy.dir.catalog.v1.Paging"
 	SignerExtensionKey        = "org.agntcy.dir.security.v1.Signer"
+	// ArtifactExtensionKey holds what the module artifact says beyond the
+	// entry's own fields: its size in bytes. The DIR API serves it; AI
+	// Catalog documents leave it out.
+	ArtifactExtensionKey = "org.agntcy.dir.core.v1.Artifact"
 
 	verificationStatusVerified = "verified"
 )
@@ -244,7 +248,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 	}
 
 	// Trust manifests from the record's verified signatures
-	trustManifests := catalogTrustManifests(options.signatures, options.trustContributor)
+	trustManifests := catalogTrustManifests(options.signatures, options.trustContributor, options.publicURL, recordCid)
 
 	// Extract valid modules
 	modules := knownCatalogModules(record)
@@ -272,6 +276,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 			Digest:         entry.Digest,
 			Tags:           append(catalogTags(record), entry.GetTags()...),
 			TrustManifests: trustManifests,
+			Extensions:     entry.GetExtensions(),
 		}
 		injectScanManifest(result, options.scanReports)
 		injectUsageMetrics(result, options.usageMetrics)
@@ -304,6 +309,7 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 			Artifact:    entry.GetArtifact(),
 			Digest:      entry.Digest,
 			Tags:        entry.GetTags(),
+			Extensions:  entry.GetExtensions(),
 		}
 
 		if err := setDataDigest(nested); err != nil {
@@ -398,6 +404,14 @@ func moduleToCatalogEntry(module coretypes.Module, recordCID, publicURL string) 
 
 	if digest := artifact.Digest; digest != "" {
 		entry.Digest = &digest
+	}
+
+	if artifact.Size > 0 {
+		entry.Extensions = map[string]*structpb.Value{
+			ArtifactExtensionKey: structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+				"size": structpb.NewNumberValue(float64(artifact.Size)),
+			}}),
+		}
 	}
 
 	return entry

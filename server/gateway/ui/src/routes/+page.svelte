@@ -4,6 +4,7 @@
 		buildAICardFilterQuery,
 		CATALOG_PAGE_SIZE,
 		fetchAICardsPage,
+		fetchAgent,
 		fetchCatalogTags,
 		pageTokenForPage,
 		type AICardsPage
@@ -23,6 +24,11 @@
 	let loading = $state(true);
 	let error = $state('');
 	let selectedAicard = $state<CatalogEntry | null>(null);
+	// Entries opened from a catalog, by identifier: an entry of another publisher's
+	// catalog is not in this Directory, so back and forward find it here.
+	const opened = new Map<string, CatalogEntry>();
+	// The catalogs the open entry was opened from, the last one first to go back to.
+	let trail = $state<CatalogEntry[]>([]);
 	let catalogTotalCount = $state<number | null>(null);
 	let filteredCount = $state<number | null>(null);
 
@@ -137,15 +143,13 @@
 	$effect(() => {
 		if (selectedAicardId) {
 			if (selectedAicard?.identifier !== selectedAicardId) {
-				const found = aicards.find((c: CatalogEntry) => c.identifier === selectedAicardId);
+				const found = opened.get(selectedAicardId) ?? aicards.find((c: CatalogEntry) => c.identifier === selectedAicardId);
 				if (found) {
 					untrack(() => { selectedAicard = found; });
 				} else if (!loading) {
-					fetchAICardsPage({ filter: `identifier="${selectedAicardId}"`, pageSize: 1 })
-						.then((res: AICardsPage) => {
-							if (res.results.length > 0 && selectedAicardId === res.results[0].identifier) {
-								selectedAicard = res.results[0];
-							}
+					fetchAgent(selectedAicardId)
+						.then((found: CatalogEntry) => {
+							if (selectedAicardId === found.identifier) selectedAicard = found;
 						})
 						.catch(() => {});
 				}
@@ -154,6 +158,25 @@
 			untrack(() => { selectedAicard = null; });
 		}
 	});
+
+	// Back (browser or link) returns to the catalog an entry was opened from.
+	$effect(() => {
+		const id = selectedAicardId;
+		untrack(() => {
+			if (!id) trail = [];
+			else if (trail.at(-1)?.identifier === id) trail = trail.slice(0, -1);
+		});
+	});
+
+	// The URL names the open entry: opening one adds a history step, so back returns.
+	function openFromCatalog(entry: CatalogEntry) {
+		if (selectedAicard) {
+			opened.set(selectedAicard.identifier, selectedAicard);
+			trail = [...trail, selectedAicard];
+		}
+		opened.set(entry.identifier, entry);
+		updateUrl(latestCriteria, currentPage, entry.identifier);
+	}
 
 	function handleCriteriaChange(criteria: AICardFilterCriteria) {
 		clearTimeout(searchDebounce);
@@ -267,5 +290,8 @@
 </main>
 
 {#if selectedAicard}
-	<DetailModal aicard={selectedAicard} onclose={() => { updateUrl(latestCriteria, currentPage, null); }} />
+	{@const from = trail.at(-1)}
+	<DetailModal aicard={selectedAicard} onclose={() => { updateUrl(latestCriteria, currentPage, null); }}
+		onopen={openFromCatalog}
+		back={from ? { name: from.displayName || 'Back', go: () => history.back() } : undefined} />
 {/if}
