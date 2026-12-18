@@ -282,7 +282,10 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 				responseBody = body
 
 				g.Expect(entry).NotTo(gomega.BeNil())
-				g.Expect(entry.GetDigest()).To(gomega.MatchRegexp(`^sha256:[0-9a-f]{64}$`))
+				// A record with several artifacts links its nested catalog, which is
+				// generated when it is served: the entry has a url and no digest.
+				g.Expect(entry.GetUrl()).NotTo(gomega.BeEmpty())
+				g.Expect(entry.GetDigest()).To(gomega.BeEmpty())
 				g.Expect(entry.GetTrustManifests()).To(gomega.HaveLen(1))
 				manifest := entry.GetTrustManifests()[0]
 				// The Directory asserts the manifest under its catalogs' host.identifier,
