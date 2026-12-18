@@ -24,29 +24,34 @@ import (
 )
 
 const (
-	// DefaultMaxSize is the default of --max-artifact-size.
-	DefaultMaxSize int64 = 512 << 20 // 512 MiB
+	// DefaultMaxSize is the default of --max-artifact-size. A payload is held
+	// in memory, and again base64-encoded in the record, so this bounds that.
+	DefaultMaxSize int64 = 64 << 20 // 64 MiB
 
 	timeout = 5 * time.Minute
 )
 
-// Options are the rules Embed fetches under, set by the command's flags.
+// Options are the rules Embed fetches under, set by the command's flags. They
+// are the scan's allow_insecure_transport and allow_private_endpoints.
 type Options struct {
-	// AllowHTTP allows plain http and private or local addresses.
+	// AllowHTTP allows plain http.
 	AllowHTTP bool
+	// AllowPrivate allows private, loopback and link-local addresses.
+	AllowPrivate bool
 	// MaxSize bounds a payload, in bytes.
 	MaxSize int64
 }
 
-// AddFlags registers --allow-http and --max-artifact-size.
+// AddFlags registers --allow-http, --allow-private and --max-artifact-size.
 func AddFlags(flags *pflag.FlagSet, o *Options) {
-	flags.BoolVar(&o.AllowHTTP, "allow-http", false,
-		"Fetch linked artifacts over plain http and from private or local addresses, e.g. a local file server")
+	flags.BoolVar(&o.AllowHTTP, "allow-http", false, "Fetch linked artifacts over plain http too")
+	flags.BoolVar(&o.AllowPrivate, "allow-private", false,
+		"Fetch linked artifacts from private or local addresses too, e.g. a local file server")
 	flags.Int64Var(&o.MaxSize, "max-artifact-size", DefaultMaxSize, "Largest linked artifact to fetch, in bytes")
 }
 
 // Embed returns the record with the linked payload of the named modules'
-// artifacts fetched over https (or http with AllowHTTP), checked against the artifact's digest
+// artifacts fetched under o, checked against the artifact's digest
 // and size, and filled in as artifact.data. The record itself is left as
 // pulled, and is returned as is when those modules link nothing.
 func Embed(ctx context.Context, o Options, record *corev1.Record, modules ...string) (*corev1.Record, error) {
@@ -73,6 +78,9 @@ func Embed(ctx context.Context, o Options, record *corev1.Record, modules ...str
 		}
 
 		values := embedded.GetData().GetFields()["modules"].GetListValue().GetValues()
+		if i >= len(values) {
+			return nil, fmt.Errorf("the record's modules do not match its decoded modules")
+		}
 
 		artifact := values[i].GetStructValue().GetFields()["artifact"].GetStructValue()
 		if artifact == nil {
@@ -103,7 +111,11 @@ func fetch(ctx context.Context, o Options, urls []string, want *typesv1.Descript
 	// The digest and size, not the transport, vouch for a payload.
 	opts := []safefetch.Option{safefetch.WithMaxBytes(maxSize), safefetch.WithTimeout(timeout)}
 	if o.AllowHTTP {
-		opts = append(opts, safefetch.WithAllowHTTP(), safefetch.WithAllowPrivate())
+		opts = append(opts, safefetch.WithAllowHTTP())
+	}
+
+	if o.AllowPrivate {
+		opts = append(opts, safefetch.WithAllowPrivate())
 	}
 
 	client := safefetch.New(opts...)
@@ -125,8 +137,12 @@ func fetch(ctx context.Context, o Options, urls []string, want *typesv1.Descript
 	err := errors.Join(errs...)
 
 	isHTTP := func(url string) bool { return strings.HasPrefix(url, "http://") }
-	if !o.AllowHTTP && (errors.Is(err, safefetch.ErrDisallowedAddress) || slices.ContainsFunc(urls, isHTTP)) {
-		err = fmt.Errorf("%w\nhint: pass --allow-http to fetch over http or from a private or local address", err)
+	if !o.AllowHTTP && slices.ContainsFunc(urls, isHTTP) {
+		err = fmt.Errorf("%w\nhint: pass --allow-http to fetch over plain http", err)
+	}
+
+	if !o.AllowPrivate && errors.Is(err, safefetch.ErrDisallowedAddress) {
+		err = fmt.Errorf("%w\nhint: pass --allow-private to fetch from a private or local address", err)
 	}
 
 	return nil, err
