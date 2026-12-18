@@ -419,6 +419,7 @@ func TestCatalogEntryNames_FirstEntriesOnly(t *testing.T) {
 	got := CatalogEntryNames(catalogRecord(t, map[string]any{"specVersion": "1.0", "entries": root}))
 
 	const base = "/modules/1/artifact/json/entries/"
+
 	if len(got) != 2*maxCatalogEntries {
 		t.Errorf("want %d names, the first %d of the catalog and of its sub-catalog, got %d", 2*maxCatalogEntries, maxCatalogEntries, len(got))
 	}

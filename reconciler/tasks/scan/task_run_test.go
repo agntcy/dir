@@ -271,9 +271,17 @@ func TestRun_UnfetchedSubCatalogsAreAFailedScan(t *testing.T) {
 		t.Errorf("the record was pulled %d times, want once per pass", got)
 	}
 
-	// Each runner, on each pass, stores a failed scan.
-	if len(db.reports) != 2*len(task.runners) {
-		t.Fatalf("stored %d scan reports, want %d", len(db.reports), 2*len(task.runners))
+	assertFailedReports(t, db, len(task.runners), down.URL)
+	assertFailedInvocations(t, db, len(task.runners))
+}
+
+// assertFailedReports checks that each of the runners stored a failed scan of
+// an unreachable sub-catalog on each of two passes, retried on the backoff.
+func assertFailedReports(t *testing.T, db *runDB, runners int, url string) {
+	t.Helper()
+
+	if len(db.reports) != 2*runners {
+		t.Fatalf("stored %d scan reports, want %d", len(db.reports), 2*runners)
 	}
 
 	now := time.Now()
@@ -281,7 +289,7 @@ func TestRun_UnfetchedSubCatalogsAreAFailedScan(t *testing.T) {
 	for i, report := range db.reports {
 		if report.GetStatus() != types.ScanStatusFailed ||
 			report.GetFailureReason() != string(scanner.FailureEndpointUnreachable) ||
-			!strings.Contains(report.GetFailureDetail(), "sub-catalog "+down.URL) {
+			!strings.Contains(report.GetFailureDetail(), "sub-catalog "+url) {
 			t.Errorf("%s report = status %q, reason %q, detail %q, want a failed scan of an unreachable sub-catalog",
 				report.GetScannerType(), report.GetStatus(), report.GetFailureReason(), report.GetFailureDetail())
 		}
@@ -292,19 +300,26 @@ func TestRun_UnfetchedSubCatalogsAreAFailedScan(t *testing.T) {
 		}
 	}
 
-	stored := make([]string, 0, len(task.runners))
-	for _, report := range db.reports[:len(task.runners)] {
+	stored := make([]string, 0, runners)
+	for _, report := range db.reports[:runners] {
 		stored = append(stored, report.GetScannerType())
 	}
 
 	if !slices.Equal(stored, []string{"MCP", "SKILL", "A2A"}) {
 		t.Errorf("a pass stored the scans of %v, want one for each runner", stored)
 	}
+}
 
-	// Each sub-catalog is a failed invocation of each runner's scan.
-	if len(db.results) != len(task.runners) {
-		t.Errorf("stored the invocations of %d scanners, want %d", len(db.results), len(task.runners))
+// assertFailedInvocations checks that each sub-catalog is a failed invocation
+// of each runner's scan.
+func assertFailedInvocations(t *testing.T, db *runDB, runners int) {
+	t.Helper()
+
+	if len(db.results) != runners {
+		t.Errorf("stored the invocations of %d scanners, want %d", len(db.results), runners)
 	}
+
+	want := []string{"/modules/0/artifact/data/entries/0", "/modules/0/artifact/data/entries/1"}
 
 	for scannerType, results := range db.results {
 		targets := make([]string, len(results))
@@ -316,7 +331,6 @@ func TestRun_UnfetchedSubCatalogsAreAFailedScan(t *testing.T) {
 			}
 		}
 
-		want := []string{"/modules/0/artifact/data/entries/0", "/modules/0/artifact/data/entries/1"}
 		if !slices.Equal(targets, want) {
 			t.Errorf("%s invocations = %v, want %v", scannerType, targets, want)
 		}
