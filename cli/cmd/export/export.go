@@ -57,8 +57,9 @@ For raw OASF record JSON, use 'dirctl pull' (which supports --output-file,
 
 When the module's artifact is only linked (artifact urls), its payload is
 fetched over https and checked against the artifact's digest and size.
---allow-http also allows plain http and private or local addresses, and
---max-artifact-size bounds the payload.
+--allow-http also allows plain http, --allow-private private or local
+addresses, and --max-artifact-size bounds the payload. In a batch export, a
+record whose artifact cannot be fetched is skipped with a warning.
 
 Single-record examples:
 
@@ -194,11 +195,22 @@ func runBatchExport(cmd *cobra.Command) error {
 		return nil
 	}
 
-	for i, record := range records {
-		if records[i], err = artifactfetch.Embed(cmd.Context(), opts.Artifacts, record, formatModule[opts.Format]); err != nil {
-			return err //nolint:wrapcheck // Embed names the module and URL.
+	// A record whose artifact cannot be fetched is skipped, as install does, so
+	// one broken link does not lose the batch.
+	fetched := records[:0]
+
+	for _, record := range records {
+		embedded, err := artifactfetch.Embed(cmd.Context(), opts.Artifacts, record, formatModule[opts.Format])
+		if err != nil {
+			presenter.Printf(cmd, "Warning: skipping %s: %s\n", record.GetCid(), err.Error())
+
+			continue
 		}
+
+		fetched = append(fetched, embedded)
 	}
+
+	records = fetched
 
 	var exported int
 
