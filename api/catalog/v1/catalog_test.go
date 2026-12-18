@@ -820,3 +820,34 @@ func TestRecordToCatalog_NoExtensionsWhenOptionsEmpty(t *testing.T) {
 
 	assert.Empty(t, entry.GetExtensions())
 }
+
+// Under a public URL a record with several artifacts links its nested catalog
+// at its ai-catalog export; WithInlineNested embeds it instead.
+func TestRecordToCatalog_NestedCatalogLink(t *testing.T) {
+	t.Parallel()
+
+	record := corev1.New(&oasftypesv1.Record{
+		SchemaVersion: "1.2.0",
+		Name:          "both",
+		Version:       "1.0.0",
+		Modules: []*oasftypesv1.Module{
+			{Name: A2AModuleName, Data: toStruct(t, map[string]any{"url": "https://a.example"}), Artifact: &oasftypesv1.Descriptor{
+				MediaType: ProtocolA2ACardJsonMediaType, Digest: "sha256:" + strings.Repeat("ab", 32), Data: []byte(`{"name":"a"}`),
+			}},
+			{Name: MCPModuleName, Data: toStruct(t, map[string]any{"name": "m"}), Artifact: &oasftypesv1.Descriptor{
+				MediaType: ProtocolMCPServerJsonMediaType, Digest: "sha256:" + strings.Repeat("cd", 32), Data: []byte(`{"name":"m"}`),
+			}},
+		},
+	})
+	adapter, err := record.Decode()
+	require.NoError(t, err)
+
+	linked, err := RecordToCatalog(adapter, WithPublicURL("https://dir.example"))
+	require.NoError(t, err)
+	assert.Equal(t, "https://dir.example/v1/agents/"+adapter.GetCid()+"/export?format=ai-catalog", linked.GetUrl())
+	assert.Empty(t, linked.GetDigest())
+
+	inline, err := RecordToCatalog(adapter, WithPublicURL("https://dir.example"), WithInlineNested())
+	require.NoError(t, err)
+	assert.Len(t, inline.GetData().GetStructValue().GetFields()["entries"].GetListValue().GetValues(), 2)
+}

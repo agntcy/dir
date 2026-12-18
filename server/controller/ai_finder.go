@@ -151,13 +151,13 @@ func (c *aiFinderController) GetWellKnownCatalog(ctx context.Context, _ *catalog
 					catalogv1.ProtocolA2ACardJsonMediaType, "a2a"),
 				c.nestedCatalogEntry("mcp", "MCP Servers",
 					"Agents that expose an MCP server connection.",
-					catalogv1.ProtocolMCPCardJsonMediaType, "mcp"),
+					catalogv1.ProtocolMCPServerJsonMediaType+","+catalogv1.ProtocolMCPCardJsonMediaType, "mcp"),
 				c.nestedCatalogEntry("skill", "Agent Skills",
-					"Agents that publish a reusable Agent Skill definition as SKILL.md.",
-					catalogv1.ProtocolAgentSkillsMdMediaType, "skills"),
-				c.nestedCatalogEntry("skill-bundle", "Agent Skill Bundles",
-					"Agents that publish an Agent Skill directory bundled as .gzip.",
-					catalogv1.ProtocolAgentSkillsBundleMediaType, "skills"),
+					"Agents that publish a reusable Agent Skill, as a SKILL.md or a bundle of it and its files.",
+					catalogv1.ProtocolAgentSkillsMdMediaType+","+catalogv1.ProtocolAgentSkillsBundleMediaType, "skills"),
+				c.nestedCatalogEntry("catalog", "AI Catalogs",
+					"AI Catalogs imported as their publishers serve them: identifiers, entries and signatures unchanged.",
+					catalogv1.CatalogMediaType, "catalogs"),
 			},
 		},
 	}, nil
@@ -283,6 +283,8 @@ func (c *aiFinderController) GetAgent(ctx context.Context, req *catalogv1.GetAge
 		types.WithLimit(1),
 		types.WithTrustContributor(c.hostIdentifier()),
 		types.WithPublicURL(c.cfg.PublicURL),
+		// One record's detail embeds its nested catalog; listings link it.
+		types.WithInlineNested(),
 	)
 	if err != nil {
 		aiFinderLogger.Error("failed to load catalog entry", "cid", cid, "error", err)
@@ -320,7 +322,7 @@ func (c *aiFinderController) ExportAgent(ctx context.Context, req *catalogv1.Exp
 		return nil, status.Error(codes.Unimplemented, "agent export is not enabled on this registry") //nolint:wrapcheck
 	}
 
-	formatter, err := exportfmt.GetFormatter(formatName)
+	formatter, err := c.exportFormatter(formatName)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "unsupported format %q; supported: %s",
 			formatName, strings.Join(exportfmt.KnownFormats(), ", "))
