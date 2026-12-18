@@ -21,11 +21,11 @@ require (
 	github.com/agntcy/dir-runtime/server v1.6.0
 	github.com/agntcy/dir-runtime/store v1.6.0
 	github.com/agntcy/dir-runtime/utils v1.6.0
-	github.com/agntcy/dir/api v1.9.2
-	github.com/agntcy/dir/client v1.9.2
-	github.com/agntcy/dir/reconciler v1.9.2
-	github.com/agntcy/dir/server v1.9.2
-	github.com/agntcy/dir/utils v1.9.2
+	github.com/agntcy/dir/api v1.10.0-rc.1
+	github.com/agntcy/dir/client v1.10.0-rc.1
+	github.com/agntcy/dir/reconciler v1.10.0-rc.1
+	github.com/agntcy/dir/server v1.10.0-rc.1
+	github.com/agntcy/dir/utils v1.10.0-rc.1
 	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/briandowns/spinner v1.23.2
 	github.com/gofrs/flock v0.13.2

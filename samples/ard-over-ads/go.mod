@@ -14,9 +14,9 @@ replace (
 
 require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261202142307-44d8ed8959ae.2
-	github.com/agntcy/dir/api v1.9.2
-	github.com/agntcy/dir/cli v1.9.2
-	github.com/agntcy/dir/client v1.9.2
+	github.com/agntcy/dir/api v1.10.0-rc.1
+	github.com/agntcy/dir/cli v1.10.0-rc.1
+	github.com/agntcy/dir/client v1.10.0-rc.1
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/sigstore/cosign/v3 v3.1.6
 	google.golang.org/protobuf v1.36.12
@@ -83,9 +83,9 @@ require (
 	github.com/agntcy/dir-runtime/server v1.6.0 // indirect
 	github.com/agntcy/dir-runtime/store v1.6.0 // indirect
 	github.com/agntcy/dir-runtime/utils v1.6.0 // indirect
-	github.com/agntcy/dir/reconciler v1.9.2 // indirect
-	github.com/agntcy/dir/server v1.9.2 // indirect
-	github.com/agntcy/dir/utils v1.9.2 // indirect
+	github.com/agntcy/dir/reconciler v1.10.0-rc.1 // indirect
+	github.com/agntcy/dir/server v1.10.0-rc.1 // indirect
+	github.com/agntcy/dir/utils v1.10.0-rc.1 // indirect
 	github.com/agntcy/oasf-sdk/pkg v1.4.0 // indirect
 	github.com/alecthomas/chroma v0.10.0 // indirect
 	github.com/anchore/go-struct-converter v0.1.0 // indirect

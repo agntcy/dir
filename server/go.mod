@@ -13,8 +13,8 @@ require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261202142307-44d8ed8959ae.2
 	buf.build/go/protovalidate v1.4.1
 	cel.dev/cel-go v0.33.4
-	github.com/agntcy/dir/api v1.9.2
-	github.com/agntcy/dir/utils v1.9.2
+	github.com/agntcy/dir/api v1.10.0-rc.1
+	github.com/agntcy/dir/utils v1.10.0-rc.1
 	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/casbin/casbin/v2 v2.135.0
 	github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467

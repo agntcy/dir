@@ -16,10 +16,10 @@ require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261202142307-44d8ed8959ae.2
 	github.com/Agent-Card/ai-catalog-go v0.9.0
 	github.com/agntcy/dir-importer v1.5.7-0.20261210133855-2ce2262fe44e
-	github.com/agntcy/dir/api v1.9.2
-	github.com/agntcy/dir/cli v1.9.2
-	github.com/agntcy/dir/client v1.9.2
-	github.com/agntcy/dir/server v1.9.2
+	github.com/agntcy/dir/api v1.10.0-rc.1
+	github.com/agntcy/dir/cli v1.10.0-rc.1
+	github.com/agntcy/dir/client v1.10.0-rc.1
+	github.com/agntcy/dir/server v1.10.0-rc.1
 	github.com/brianvoe/gofakeit/v7 v7.14.1
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/google/uuid v1.6.0
@@ -96,8 +96,8 @@ require (
 	github.com/agntcy/dir-runtime/server v1.6.0 // indirect
 	github.com/agntcy/dir-runtime/store v1.6.0 // indirect
 	github.com/agntcy/dir-runtime/utils v1.6.0 // indirect
-	github.com/agntcy/dir/reconciler v1.9.2 // indirect
-	github.com/agntcy/dir/utils v1.9.2 // indirect
+	github.com/agntcy/dir/reconciler v1.10.0-rc.1 // indirect
+	github.com/agntcy/dir/utils v1.10.0-rc.1 // indirect
 	github.com/agntcy/oasf-sdk/pkg v1.4.0 // indirect
 	github.com/alecthomas/chroma v0.10.0 // indirect
 	github.com/anchore/go-struct-converter v0.1.0 // indirect
