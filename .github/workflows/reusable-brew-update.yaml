@@ -72,7 +72,6 @@ jobs:
           while IFS=$'\t' read -r name hash; do
             case "$name" in
               dirctl-darwin-arm64)  echo "DIRCTL_HASH_DARWIN_ARM=$hash" >> $GITHUB_OUTPUT ;;
-              dirctl-darwin-amd64)  echo "DIRCTL_HASH_DARWIN_AMD=$hash" >> $GITHUB_OUTPUT ;;
               dirctl-linux-arm64)   echo "DIRCTL_HASH_LINUX_ARM=$hash" >> $GITHUB_OUTPUT ;;
               dirctl-linux-amd64)   echo "DIRCTL_HASH_LINUX_AMD=$hash" >> $GITHUB_OUTPUT ;;
             esac
@@ -99,7 +98,6 @@ jobs:
 
           # Replace hashes
           sed -i "/url \".*\/dirctl-darwin-arm64\"/ {N;s/sha256 \".*\"/sha256 \"${{ steps.release-infos.outputs.DIRCTL_HASH_DARWIN_ARM }}\"/}" ./HomebrewFormula/dirctl/dirctl.rb
-          sed -i "/url \".*\/dirctl-darwin-amd64\"/ {N;s/sha256 \".*\"/sha256 \"${{ steps.release-infos.outputs.DIRCTL_HASH_DARWIN_AMD }}\"/}" ./HomebrewFormula/dirctl/dirctl.rb
           sed -i "/url \".*\/dirctl-linux-arm64\"/ {N;s/sha256 \".*\"/sha256 \"${{ steps.release-infos.outputs.DIRCTL_HASH_LINUX_ARM }}\"/}" ./HomebrewFormula/dirctl/dirctl.rb
           sed -i "/url \".*\/dirctl-linux-amd64\"/ {N;s/sha256 \".*\"/sha256 \"${{ steps.release-infos.outputs.DIRCTL_HASH_LINUX_AMD }}\"/}" ./HomebrewFormula/dirctl/dirctl.rb
 

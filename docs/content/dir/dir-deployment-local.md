@@ -22,7 +22,7 @@ Directory offers the following local deployment modes with different trade-offs:
 | OS | Architecture | Status | Notes |
 |----|:-------------|:------:|-------|
 | macOS | arm64 (Apple Silicon) | Supported | Primary development platform |
-| macOS | amd64 (Intel) | Supported | |
+| macOS | amd64 (Intel) | Source only | No prebuilt binary or Homebrew formula; [build from source](dir-quickstart.md#install-the-cli). |
 | Linux | amd64 | Supported | |
 | Linux | arm64 | Supported | |
 | Windows | amd64 | Experimental | Binary is available from [GitHub Releases](https://github.com/agntcy/dir/releases). Docker Compose or WSL2 are recommended alternatives if you encounter issues. |
@@ -38,11 +38,12 @@ Directory offers the following local deployment modes with different trade-offs:
 
 ### dirctl CLI (client only)
 
-The `dirctl` CLI binary is available for all platforms regardless of which deployment mode is used for the server.
+The `dirctl` CLI binary is available for these platforms regardless of which deployment mode is used for the server.
 
 | OS | Architecture | Status |
 |----|:-------------|:------:|
-| macOS | arm64 / amd64 | Supported |
+| macOS | arm64 | Supported |
+| macOS | amd64 (Intel) | Source only |
 | Linux | amd64 / arm64 | Supported |
 | Windows | amd64 / arm64 | Supported |
 

@@ -244,9 +244,9 @@ resolve_target() {
       ;;
     Darwin)
       case "$arch" in
-        x86_64|amd64) printf 'darwin-amd64\n' ;;
         aarch64|arm64) printf 'darwin-arm64\n' ;;
-        *) die "unsupported macOS architecture ${arch}; supported targets are x86_64 and arm64" ;;
+        x86_64|amd64) die "no prebuilt dirctl binary is published for Intel macOS; build from source with: git clone https://github.com/agntcy/dir && cd dir && task cli:compile (the binary lands in .bin/dirctl)" ;;
+        *) die "unsupported macOS architecture ${arch}; the only supported macOS target is arm64 (Apple silicon)" ;;
       esac
       ;;
     *)
