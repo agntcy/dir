@@ -114,8 +114,10 @@ func TestDocumentEntries(t *testing.T) {
 	t.Parallel()
 
 	nested, err := structpb.NewStruct(map[string]any{"specVersion": "1.0", "entries": []any{
-		map[string]any{"identifier": "urn:air:r.test:org.agntcy/ref/c:mcp", "type": catalogv1.ProtocolMCPServerJsonMediaType, "url": "https://r.test/mcp", "digest": "sha256:aa",
-			"extensions": map[string]any{catalogv1.ArtifactExtensionKey: map[string]any{"size": 10}}},
+		map[string]any{
+			"identifier": "urn:air:r.test:org.agntcy/ref/c:mcp", "type": catalogv1.ProtocolMCPServerJsonMediaType, "url": "https://r.test/mcp", "digest": "sha256:aa",
+			"extensions": map[string]any{catalogv1.ArtifactExtensionKey: map[string]any{"size": 10}},
+		},
 		map[string]any{"identifier": "urn:air:r.test:org.agntcy/ref/c:skill", "type": catalogv1.ProtocolAgentSkillsBundleMediaType, "url": "https://r.test/skill", "digest": "sha256:bb"},
 	}})
 	require.NoError(t, err)

@@ -178,15 +178,17 @@ func TestWithEntryIdentifiers(t *testing.T) {
 
 	handler := withEntryIdentifiers(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.URL.Path }))
 
-	for path, want := range map[string]string{
-		"/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid + ":a2a":        "/v1/agents/" + cid,
-		"/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid:                 "/v1/agents/" + cid,
-		"/v1/agents/" + cid:                                                      "/v1/agents/" + cid,
-		"/v1/agents/" + cid + "/export":                                          "/v1/agents/" + cid + "/export",
-		"/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid + ":mcp/export": "/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid + ":mcp/export",
-		"/v1/agents/urn:air:acme.test:weather:mcp":                               "/v1/agents/urn:air:acme.test:weather:mcp",
+	const ref = "/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid
+
+	for _, tc := range []struct{ path, want string }{
+		{ref + ":a2a", "/v1/agents/" + cid},
+		{ref, "/v1/agents/" + cid},
+		{"/v1/agents/" + cid, "/v1/agents/" + cid},
+		{"/v1/agents/" + cid + "/export", "/v1/agents/" + cid + "/export"},
+		{ref + ":mcp/export", ref + ":mcp/export"},
+		{"/v1/agents/urn:air:acme.test:weather:mcp", "/v1/agents/urn:air:acme.test:weather:mcp"},
 	} {
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
-		assert.Equal(t, want, got, path)
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
+		assert.Equal(t, tc.want, got, tc.path)
 	}
 }

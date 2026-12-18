@@ -4,7 +4,7 @@ icon: material/book-open-variant
 
 # AI Catalog
 
-Directory stores agents, MCP servers, Agent Skills and AI Catalogs as OASF records, and serves them as an [AI Catalog](https://github.com/agntcy/ai-catalog). Since OASF 1.2.0, each module carries its payload, such as an A2A Agent Card, an MCP `server.json`, a `SKILL.md` or an AI Catalog document, in its `artifact`. The payload is either **embedded** in the record or **linked** by URL.
+Directory stores agents, MCP servers, Agent Skills and AI Catalogs as OASF records, and serves them as an [AI Catalog](https://github.com/Agent-Card/ai-catalog). Since OASF 1.2.0, each module carries its payload, such as an A2A Agent Card, an MCP `server.json`, a `SKILL.md` or an AI Catalog document, in its `artifact`. The payload is either **embedded** in the record or **linked** by URL.
 
 ## Embedded and linked artifacts
 
