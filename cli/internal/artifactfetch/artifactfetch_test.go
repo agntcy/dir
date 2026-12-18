@@ -21,7 +21,7 @@ import (
 )
 
 // local reaches the test servers, which listen on plain http on loopback.
-var local = Options{AllowHTTP: true}
+var local = Options{AllowHTTP: true, AllowPrivate: true}
 
 var skillMD = []byte("---\nname: linked\ndescription: A linked skill.\n---\n# Linked\n")
 
@@ -115,12 +115,19 @@ func TestEmbed_RefusesHTTPAndLocalAddressesByDefault(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--allow-http")
 	assert.Zero(t, hits.Load())
+
+	// Each flag allows one thing: http to a local address needs both.
+	_, err = Embed(t.Context(), Options{AllowHTTP: true}, skillRecord(t, url, sha(skillMD)), translator.AgentSkillsModuleName)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--allow-private")
+	assert.NotContains(t, err.Error(), "--allow-http")
+	assert.Zero(t, hits.Load())
 }
 
 func TestEmbed_RefusesAnArtifactOverMaxSize(t *testing.T) {
 	url, hits := serve(t, skillMD)
 
-	_, err := Embed(t.Context(), Options{AllowHTTP: true, MaxSize: 8}, skillRecord(t, url, sha(skillMD)), translator.AgentSkillsModuleName)
+	_, err := Embed(t.Context(), Options{AllowHTTP: true, AllowPrivate: true, MaxSize: 8}, skillRecord(t, url, sha(skillMD)), translator.AgentSkillsModuleName)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--max-artifact-size")
 	assert.Zero(t, hits.Load())
