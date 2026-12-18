@@ -22,8 +22,12 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// DefaultMCPCLIPath is the default binary name resolved via PATH.
-const DefaultMCPCLIPath = "mcp-scanner"
+const (
+	// DefaultMCPCLIPath is the default binary name resolved via PATH.
+	DefaultMCPCLIPath = "mcp-scanner"
+
+	mcpModuleName = "integration/mcp"
+)
 
 var mcpLogger = logging.Logger("utils/scanner/mcp")
 
@@ -41,8 +45,9 @@ type MCPConfig struct {
 	// source-code scan. The zero value keeps the phase on. It is worth turning
 	// off where the reconciler must not make outbound connections at all: the
 	// phase dials third-party servers named in publisher-controlled record
-	// data, fetches the MCP server cards AI Catalog entries point to, and
-	// costs one mcp-scanner invocation per (endpoint, subcommand).
+	// data, fetches the MCP server cards AI Catalog entries point to and the
+	// server.json the MCP module's artifact links to, and costs one
+	// mcp-scanner invocation per (endpoint, subcommand).
 	DisableEndpointScan bool
 
 	// AllowPrivateEndpoints permits endpoints on loopback, link-local,
@@ -231,17 +236,32 @@ func extractSourceCodeURL(locators []*typesv1.Locator) string {
 	return ""
 }
 
-// extractSubfolder walks modules[*].data.repository.subfolder. A module's
-// data is itself the OASF mcp_data object, so repository sits directly under it.
+// extractSubfolder returns the first repository.subfolder of a module's
+// server, as mcpServer reads it. The source scan does not fetch a server.json
+// an artifact only links to, so that one gives no subfolder here.
 func extractSubfolder(modules []*typesv1.Module) string {
-	for _, mod := range modules {
-		sf := getNestedString(mod.GetData(), "repository", "subfolder")
+	for i, mod := range modules {
+		sf := getNestedString(mcpServer(i, mod), "repository", "subfolder")
 		if sf != "" {
 			return sf
 		}
 	}
 
 	return ""
+}
+
+// mcpServer returns what a module declares its MCP server in. For an MCP
+// module with an artifact, that is the server.json the artifact embeds, or nil
+// when it only links one. Any other module, such as an MCP module of an older
+// record, declares it in its data, which is itself the OASF mcp_data object.
+func mcpServer(moduleIndex int, mod *typesv1.Module) *structpb.Struct {
+	if artifact := mod.GetArtifact(); mod.GetName() == mcpModuleName && hasPayload(artifact) {
+		server, _ := artifactDocument(moduleIndex, artifact)
+
+		return server
+	}
+
+	return mod.GetData()
 }
 
 // getNestedString traverses nested protobuf Structs by the given keys

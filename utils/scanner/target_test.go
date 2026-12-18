@@ -28,6 +28,8 @@ func TestLocateEndpoints_Targets(t *testing.T) {
 	want := []locatedEndpoint{
 		{url: "https://a.example", target: "/modules/0"},
 		{url: "https://shared.example", target: "/modules/0"},
+		// Kept for each target that declares it; runEndpointScan scans it once.
+		{url: "https://shared.example", target: "/modules/1"},
 		{url: "https://b.example", target: "/modules/1"},
 	}
 
@@ -41,8 +43,6 @@ func TestLocateEndpoints_Targets(t *testing.T) {
 		}
 	}
 }
-
-const mcpModuleName = "integration/mcp"
 
 // mcpModule builds an MCP module with a local stdio connection followed by
 // one streamable-http connection per endpoint.

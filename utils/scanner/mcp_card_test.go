@@ -176,7 +176,7 @@ func TestRunEndpointScan_ReferencedCardDigest(t *testing.T) {
 			r := runnerWithCards(t, MCPConfig{}, fetcher)
 
 			located, skipped := r.resolveCardReferences(context.Background(),
-				[]catalogReference{{target: "/t", url: cardURL, digest: tt.digest}}, map[string]struct{}{})
+				[]catalogReference{{target: "/t", url: cardURL, digest: tt.digest}})
 
 			if tt.wantScan {
 				if len(located) != 1 || len(skipped) != 0 {
@@ -248,7 +248,7 @@ func TestResolveCardReferences_UnusableCards(t *testing.T) {
 			r := runnerWithCards(t, tt.cfg, fetcher)
 
 			located, skipped := r.resolveCardReferences(context.Background(),
-				[]catalogReference{{target: "/t", url: tt.url}}, map[string]struct{}{})
+				[]catalogReference{{target: "/t", url: tt.url}})
 
 			if len(located) != 0 {
 				t.Errorf("located %v, want nothing from an unusable card", located)
@@ -274,52 +274,50 @@ func TestResolveCardReferences_PrivateAndInsecureAllowed(t *testing.T) {
 	r := runnerWithCards(t, MCPConfig{AllowPrivateEndpoints: true, AllowInsecureTransport: true}, fetcher)
 
 	located, skipped := r.resolveCardReferences(context.Background(),
-		[]catalogReference{{target: "/t", url: cardURL}}, map[string]struct{}{})
+		[]catalogReference{{target: "/t", url: cardURL}})
 
 	if len(located) != 1 || len(skipped) != 0 {
 		t.Errorf("located=%v skipped=%v, want the card fetched when the operator allows it", located, skipped)
 	}
 }
 
-// A card shared by several entries is fetched once, and a remote that is
-// already scanned is not scanned again.
+// A card shared by several entries is fetched once, and each entry that
+// points at it gets its remotes.
 func TestResolveCardReferences_Deduplicates(t *testing.T) {
 	t.Parallel()
 
 	const (
 		cardA = "https://cards.example/a.json"
 		cardB = "https://cards.example/b.json"
-		cardC = "https://cards.example/c.json"
 	)
 
 	fetcher := &fakeCardFetcher{bodies: map[string]string{
 		cardA: cardBody("https://shared.example/mcp", "https://a.example/mcp"),
 		cardB: cardBody("https://shared.example/mcp", "https://b.example/mcp"),
-		cardC: cardBody("https://inline.example/mcp"),
 	}}
 	r := runnerWithCards(t, MCPConfig{}, fetcher)
-
-	seen := map[string]struct{}{"https://inline.example/mcp": {}}
 
 	refs := []catalogReference{
 		{target: "/e/0", url: cardA},
 		{target: "/e/1", url: cardA},
 		{target: "/e/2", url: cardB},
-		{target: "/e/3", url: cardC},
 	}
 
-	located, skipped := r.resolveCardReferences(context.Background(), refs, seen)
+	located, skipped := r.resolveCardReferences(context.Background(), refs)
 	if len(skipped) != 0 {
 		t.Fatalf("unexpected skips: %+v", skipped)
 	}
 
-	if want := []string{cardA, cardB, cardC}; !slices.Equal(fetcher.calls, want) {
+	if want := []string{cardA, cardB}; !slices.Equal(fetcher.calls, want) {
 		t.Errorf("fetched %v, want each card once: %v", fetcher.calls, want)
 	}
 
 	want := []locatedEndpoint{
 		{url: "https://shared.example/mcp", target: "/e/0"},
 		{url: "https://a.example/mcp", target: "/e/0"},
+		{url: "https://shared.example/mcp", target: "/e/1"},
+		{url: "https://a.example/mcp", target: "/e/1"},
+		{url: "https://shared.example/mcp", target: "/e/2"},
 		{url: "https://b.example/mcp", target: "/e/2"},
 	}
 	if !slices.Equal(located, want) {
