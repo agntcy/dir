@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Server**: Directory stores the artifact descriptor of every module and checks it on push and sync, refusing a record whose artifact has no payload, an invalid digest or URL, or embedded bytes that do not match. Artifact URLs may be http or https; `ingest.https_only` (server) and `indexer.https_only` (reconciler) require https (#2643)
 
 ### Security
-- **Deps**: bump Go to 1.27.5 (CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, CVE-2026-97053), `golang.org/x/net` to v0.64.0 and grpc-health-probe to v0.4.64, and refresh the busybox and Python base image digests
-- **Deps**: zot v2.1.24 (Helm chart v0.1.139) and the Bitnami PostgreSQL image digest, which pick up patched `containerd`, `golang.org/x/net`, OpenSSL, krb5, glibc and SQLite packages
+- **Deps**: bump Go to 1.27.5 (CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, CVE-2026-97053), `golang.org/x/net` to v0.64.0 and grpc-health-probe to v0.4.65, whose own `golang.org/x/net` is now v0.64.0 too, and refresh the busybox and Python base image digests
+- **Deps**: zot v2.1.24 (Helm chart v0.1.139) and the Bitnami PostgreSQL image digest, which pick up patched `containerd`, `golang.org/x/net`, OpenSSL, krb5, glibc and SQLite packages. The PostgreSQL Helm chart moves to 18.12.33
+- **Deps**: `sigstore/protobuf-specs` at `7b8eb99`, and the nginx image digest in the daemon e2e environment
 - **Helm**: leave out Zot's `helm test` hook pods, which pull `alpine:3.18`. Nothing runs `helm test`, and deployments are unchanged, but Alpine 3.18 is past end of life, so it no longer receives security updates and scanners report it as having no data rather than as clean. Anything that resolves images by rendering the chart no longer picks it up
 - **Reconciler**: the scan task strips line breaks from the scanner's skip reason before logging it, so a record or the server it names cannot forge log entries
 - **Gateway UI**: `cross-spawn` 7.1.2 and `minimatch` 11.0.12 in the dev toolchain (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75)
