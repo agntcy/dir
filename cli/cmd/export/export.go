@@ -13,12 +13,26 @@ import (
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/dir/api/exportfmt"
 	"github.com/agntcy/dir/cli/cmd/search"
+	"github.com/agntcy/dir/cli/internal/artifactfetch"
 	"github.com/agntcy/dir/cli/presenter"
 	ctxUtils "github.com/agntcy/dir/cli/util/context"
 	recordutil "github.com/agntcy/dir/cli/util/records"
 	"github.com/agntcy/dir/cli/util/reference"
+	"github.com/agntcy/oasf-sdk/pkg/translator"
 	"github.com/spf13/cobra"
 )
+
+// formatModule names the module whose artifact each format reads.
+var formatModule = map[string]string{
+	exportfmt.FormatAgentSkill:       translator.AgentSkillsModuleName,
+	exportfmt.FormatAgentSkillBundle: translator.AgentSkillsModuleName,
+	exportfmt.FormatSkill:            translator.AgentSkillsModuleName,
+	exportfmt.FormatA2A:              translator.A2AModuleName,
+	exportfmt.FormatMCP:              translator.MCPModuleName,
+	exportfmt.FormatMCPGHCopiot:      translator.MCPModuleName,
+	exportfmt.FormatMCPClaudeCode:    translator.MCPModuleName,
+	exportfmt.FormatMCPCursor:        translator.MCPModuleName,
+}
 
 var Command = &cobra.Command{
 	Use:   "export <cid-or-name[:version][@digest]>",
@@ -28,9 +42,9 @@ and writes the result to a file or stdout.
 
 The --format flag selects the output format (required):
 
-  agent-skill    SKILL.md artifact for agentic CLI consumption (Cursor, Claude Code, etc.)
-  agent-skill-bundle  Skill bundle archive (.gzip) for multi-file skills
+  agent-skill    The stored skill: its SKILL.md, or its skill bundle archive (.gzip) for multi-file skills
   a2a            A2A AgentCard JSON for Agent-to-Agent protocol interop
+  mcp            The stored MCP server definition (server.json), as stored
   mcp-ghcopilot  GitHub Copilot MCP configuration JSON
   mcp-claudecode Claude Code MCP configuration JSON (.mcp.json "mcpServers" shape)
   mcp-cursor     Cursor IDE MCP configuration JSON (.cursor/mcp.json "mcpServers" shape)
@@ -38,11 +52,17 @@ The --format flag selects the output format (required):
 For raw OASF record JSON, use 'dirctl pull' (which supports --output-file,
 --output-dir, and search filters for batch retrieval).
 
+When the module's artifact is only linked (artifact urls), its payload is
+fetched over https and checked against the artifact's digest and size.
+--allow-http also allows plain http, --allow-private private or local
+addresses, and --max-artifact-size bounds the payload. In a batch export, a
+record whose artifact cannot be fetched is skipped with a warning.
+
 Single-record examples:
 
   dirctl export bafyreib... --format=a2a --output-file=./agent-card.json
   dirctl export my-agent:1.0 --format=agent-skill --output-file=./SKILL.md
-  dirctl export my-agent:1.0 --format=agent-skill-bundle --output-file=./skill.gzip
+  dirctl export my-mcp-server --format=mcp --output-file=./server.json
   dirctl export my-mcp-server --format=mcp-claudecode --output-file=.mcp.json
   dirctl export my-mcp-server --format=mcp-cursor --output-file=.cursor/mcp.json
 
@@ -50,7 +70,6 @@ Batch export from search results:
 
   dirctl export --output-dir=./exports/ --format=a2a --name "web*"
   dirctl export --output-dir=./exports/ --format=agent-skill --skill "code*"
-  dirctl export --output-dir=./exports/ --format=agent-skill-bundle --skill "code*"
   dirctl export --output-dir=./exports/ --format=mcp-ghcopilot --module "integration/mcp"
   dirctl export --output-dir=./claude-configs/ --format=mcp-claudecode --module "integration/mcp"
   dirctl export --output-dir=./cursor-configs/ --format=mcp-cursor --module "integration/mcp"
@@ -79,7 +98,7 @@ Batch export from search results:
 func validateExportFormat(format string) error {
 	switch format {
 	case "":
-		return errors.New("--format is required (agent-skill, a2a, mcp-ghcopilot, mcp-claudecode, or mcp-cursor); for raw OASF records use `dirctl pull`")
+		return errors.New("--format is required (agent-skill, a2a, mcp, mcp-ghcopilot, mcp-claudecode, or mcp-cursor); for raw OASF records use `dirctl pull`")
 	case exportfmt.FormatOASF:
 		return errors.New("raw OASF export has moved to `dirctl pull` (it supports --output-file, --output-dir, and search filters); `dirctl export` no longer supports --format=oasf")
 	default:
@@ -114,6 +133,11 @@ func runExport(cmd *cobra.Command, input string) error {
 		return fmt.Errorf("failed to pull record: %w", err)
 	}
 
+	record, err = artifactfetch.Embed(cmd.Context(), opts.Artifacts, record, formatModule[opts.Format])
+	if err != nil {
+		return err //nolint:wrapcheck // Embed names the module and URL.
+	}
+
 	output, err := formatter.Format(record)
 	if err != nil {
 		return fmt.Errorf("failed to format record as %s: %w", opts.Format, err)
@@ -122,7 +146,7 @@ func runExport(cmd *cobra.Command, input string) error {
 	if opts.OutputFile != "" {
 		outPath := opts.OutputFile
 		if filepath.Ext(outPath) == "" {
-			outPath += formatter.FileExtension()
+			outPath += exportfmt.ExtensionFor(formatter, output)
 		}
 
 		return writeFile(cmd, outPath, output)
@@ -167,6 +191,23 @@ func runBatchExport(cmd *cobra.Command) error {
 
 		return nil
 	}
+
+	// A record whose artifact cannot be fetched is skipped, as install does, so
+	// one broken link does not lose the batch.
+	fetched := records[:0]
+
+	for _, record := range records {
+		embedded, err := artifactfetch.Embed(cmd.Context(), opts.Artifacts, record, formatModule[opts.Format])
+		if err != nil {
+			presenter.Printf(cmd, "Warning: skipping %s: %s\n", record.GetCid(), err.Error())
+
+			continue
+		}
+
+		fetched = append(fetched, embedded)
+	}
+
+	records = fetched
 
 	var exported int
 

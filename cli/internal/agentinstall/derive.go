@@ -105,14 +105,11 @@ func deriveSkillArtifacts(record *corev1.Record, arts *Artifacts) error {
 	data := record.GetData()
 	mediaType := agentSkillsArtifactMediaType(data)
 
-	formatName := exportfmt.FormatAgentSkill
-	if mediaType == catalogv1.ProtocolAgentSkillsBundleMediaType {
-		formatName = exportfmt.FormatAgentSkillBundle
-	}
+	isBundle := mediaType == catalogv1.ProtocolAgentSkillsBundleMediaType
 
-	f, err := exportfmt.GetFormatter(formatName)
+	f, err := exportfmt.GetFormatter(exportfmt.FormatAgentSkill)
 	if err != nil {
-		return fmt.Errorf("get %s formatter: %w", formatName, err)
+		return fmt.Errorf("get %s formatter: %w", exportfmt.FormatAgentSkill, err)
 	}
 
 	out, err := f.Format(record)
@@ -120,7 +117,7 @@ func deriveSkillArtifacts(record *corev1.Record, arts *Artifacts) error {
 		return fmt.Errorf("render skill: %w", err)
 	}
 
-	if formatName == exportfmt.FormatAgentSkillBundle {
+	if isBundle {
 		arts.skillBundle = out
 
 		md, err := exportfmt.SkillMarkdownFromArchive(out)

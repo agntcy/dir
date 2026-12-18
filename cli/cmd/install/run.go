@@ -3,7 +3,10 @@
 
 package install
 
-import "github.com/spf13/cobra"
+import (
+	"github.com/agntcy/dir/cli/internal/artifactfetch"
+	"github.com/spf13/cobra"
+)
 
 var runCmd = &cobra.Command{
 	Use:   "run <cid-or-name[:version][@digest]>",
@@ -16,4 +19,5 @@ var runCmd = &cobra.Command{
 
 func init() {
 	addPinFlag(runCmd, &opts)
+	artifactfetch.AddFlags(runCmd.Flags(), &opts.artifacts)
 }
