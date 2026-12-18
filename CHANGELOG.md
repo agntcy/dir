@@ -7,25 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.10.0-rc.1] - 2026-12-18
+
 ### Added
+- **API**: an OASF record can hold an AI Catalog in an `integration/ai_catalog` module. The catalog API serves it as one `application/ai-catalog+json` entry, and only that module's artifact is indexed. Pushing one needs an OASF schema release that includes the class (#2543)
 - **Gateway**: with `http_gateway.catalog_signing_key_file` set to a P-256 private key (Helm: `httpGateway.catalogSigning.existingSecret`), the gateway signs every AI Catalog document it serves as the catalog operator, under the spec's `did:web` catalog profile, and serves the operator's DID document at `/.well-known/did.json`. The operator is the `did:web` of `public_url`, which must then be https with no port and no path; it becomes the catalogs' `host.identifier` and the contributor of their Trust Manifests. Each signature expires after `http_gateway.catalog_signature_lifetime` (Helm: `httpGateway.catalogSigning.signatureLifetime`, default 24h) (#2626)
 - **Server**: Directory stores the artifact descriptor of every module and checks it on push and sync, refusing a record whose artifact has no payload, an invalid digest or URL, or embedded bytes that do not match. Artifact URLs may be http or https; `ingest.https_only` (server) and `indexer.https_only` (reconciler) require https (#2643)
-
-### Security
-- **Deps**: bump Go to 1.27.5 (CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, CVE-2026-97053), `golang.org/x/net` to v0.64.0 and grpc-health-probe to v0.4.65, whose own `golang.org/x/net` is now v0.64.0 too, and refresh the busybox and Python base image digests
-- **Deps**: zot v2.1.24 (Helm chart v0.1.139) and the Bitnami PostgreSQL image digest, which pick up patched `containerd`, `golang.org/x/net`, OpenSSL, krb5, glibc and SQLite packages. The PostgreSQL Helm chart moves to 18.12.33
-- **Deps**: `sigstore/protobuf-specs` at `7b8eb99`, and the nginx image digest in the daemon e2e environment
-- **Helm**: leave out Zot's `helm test` hook pods, which pull `alpine:3.18`. Nothing runs `helm test`, and deployments are unchanged, but Alpine 3.18 is past end of life, so it no longer receives security updates and scanners report it as having no data rather than as clean. Anything that resolves images by rendering the chart no longer picks it up
-- **Reconciler**: the scan task strips line breaks from the scanner's skip reason before logging it, so a record or the server it names cannot forge log entries
-- **Gateway UI**: `cross-spawn` 7.1.2 and `minimatch` 11.0.12 in the dev toolchain (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75)
-- **Docs**: `wcmatch` 11.2 in the MkDocs stack (GHSA-53pm-wgxf-c6qf), which needs Python 3.11 or later
+- **Reconciler**: the scan task scans the entries of an AI Catalog module: inline entries, and MCP Server Cards, A2A Agent Cards and skills it fetches by URL. Nested catalogs are skipped. Each entry's result is stored in a new `scan_results` table, with a `scan_type` that tells MCP scanner runs apart. The `ScanReport` artifact carries the results, so `dirctl pull --scan-report` returns them, and the AI Catalog UI shows them per entry (#2581, #2587, #2591, #2592, #2594, #2595, #2596, #2602)
+- **Reconciler**: the indexer removes index rows of records the registry no longer holds, at most once per `indexer.orphan_sweep.interval` (default 1h; `indexer.orphan_sweep.enabled` turns it off). A row is removed only when the registry answers not found, so an unreachable registry keeps every row (#2549)
+- **CLI**: `dirctl import` runs without a config file. `--mode auto|llm|static` picks the enricher, and repeatable `--skill`, `--domain`, `--module` and `--author` set the record's fields by name. Flags win over the file. When both skills and domains are given, no model runs and none is downloaded (#2567)
+- **CLI**: `dirctl import --output jsonl` prints one result object per line. Run-level errors and the dry-run note go to stderr (#2601, #2604)
+- **CLI**: dirctl ships for Windows arm64. `install.ps1` installs it on Windows, the WinGet manifests list both architectures, and `install.sh` installs release binaries on Linux and macOS (#2635, #2642)
+- **Docs**: a page for the Directory MCP server (#2603)
 
 ### Changed
 - **API**: **BREAKING**: AI Catalog entries carry spec 0.9's `trustManifests` instead of `trustManifest`. The Directory is each manifest's `contributor`, under its catalogs' `host.identifier`, with one manifest per signer whose signature it verified; the signer, and for a keyless signature its OIDC issuer, are in the manifest's `org.agntcy.dir.security.v1.Signer` extension. `Attestation.size` is a JSON number instead of a string, signatures that failed verification are no longer listed, and inline entries carry a `digest`, the SHA-256 of their JCS-canonical data (#2625)
+- **Reconciler**: **BREAKING**: the scan task's `record_timeout` is replaced by `process_timeout` (default 5m), which bounds each scanner process and `git clone` instead of a whole record, since one AI Catalog record can hold many entries. `max_endpoints_per_record` is removed, and every MCP endpoint of a record is scanned (#2588, #2590)
+- **Server**: scan reports have an auto-increment `id` primary key instead of the `(record_cid, scanner_type)` composite key. The database migrations run at startup (#2575, #2595)
 - **Routing**: The DHT and GossipSub republish tasks now run separately. `routing.republish_interval` still sets the interval for both, and its default is now 22h (was 36h). Provider records and remote labels are kept for 48h. `routing.gossipsub.republish_interval` can set a different interval for GossipSub only, and `routing.gossipsub.republish_delay` (default 5ms) sets the pause between two records in a GossipSub round (#2503)
+- **CLI**: dirctl is no longer built for macOS amd64, and `install.sh` stops on an Intel Mac with a build-from-source hint. Releases already published keep `dirctl-darwin-amd64` (#2658)
+- **UI**: the AI Catalog UI names an entry without a `displayName` by its `identifier`, labels every download button `Download`, and no longer repeats labels (#2556, #2557, #2593)
+- **Deps**: dir-runtime v1.7.0, which promotes A2A card interfaces into workload locators; dir-importer for AI Catalog import; zot Go module v2.1.24 and Go module patches (#2563, #2566, #2600, #2634, #2633, #2554)
 
 ### Fixed
+- **API**: `/v1/catalog` without a page returns every matching entry: in one document up to 100, otherwise as an index of nested catalogs of 100 entries each. Spec clients that follow the well-known document's nested catalogs reach every record (#2622)
+- **API**: AI Catalog entries for `integration/a2a` modules carry the A2A Agent Card held under `card_data`, and entries for `integration/mcp` modules an MCP Server Card built from the `server.json` under `mcp_data`, instead of the whole module data (#2617, #2618)
+- **Gateway**: `/.well-known/ai-catalog.json` and `/v1/catalog` respond with `Content-Type: application/ai-catalog+json` (#2619)
+- **Sync**: sync, autosync and ingest skip remote scan reports. Only referrers this node can verify are synced: signatures, public keys, identity and ownership claims (#2561)
+- **Server**: gRPC errors keep their status code when wrapped. A client cancellation is `Canceled` instead of `Internal`, a peer's `NotFound` stays `NotFound`, messages no longer nest `rpc error:` prefixes, and logs carry `grpc.code` and `grpc.message` as fields (#2546)
 - **Server**: SQLite enables foreign keys on every pooled connection, not only the first. On the others, deleting a record did not cascade to its modules, skills and locators, and a record pushed again after a delete listed each module twice (#2641)
+- **Reconciler**: the indexer no longer leaves an index row for a record deleted while it was being indexed, which kept a deleted record in name resolution (#2548)
+- **Reconciler**: a record no scanner applies to is pulled once per scan TTL instead of on every run, and is counted as `not_applicable` instead of `succeeded` (#2623)
+- **Daemon**: daemons that share a runtime discovery store prune only their own workloads. `runtime.instance_id` (`DIRECTORY_DAEMON_RUNTIME_INSTANCE_ID`) names the instance; with a shared store and no ID set, the daemon generates one in its data directory and keeps it across restarts (#2538)
+- **Daemon**: when the embedded zot cannot start, for example because its port is taken, `dirctl daemon start` exits with the error instead of panicking with `close of closed channel` (#2638)
+- **Helm**: `image.digest` in the apiserver chart (and `reconciler.image.digest`) and in the dirctl chart. Pods pinned by digest use `repository@digest`, and their ClusterSPIFFEIDs select that digest, so SPIRE issues their SVIDs (#2621)
+
+### Security
+- **Deps**: bump Go to 1.27.5 (CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, CVE-2026-97053), `golang.org/x/net` to v0.64.0 and grpc-health-probe to v0.4.65, whose own `golang.org/x/net` is now v0.64.0 too, and refresh the busybox and Python base image digests (#2597)
+- **Deps**: zot v2.1.24 (Helm chart v0.1.139) and the Bitnami PostgreSQL image digest, which pick up patched `containerd`, `golang.org/x/net`, OpenSSL, krb5, glibc and SQLite packages. The PostgreSQL Helm chart moves to 18.12.33 (#2597, #2659)
+- **Deps**: `sigstore/protobuf-specs` at `7b8eb99`, and the nginx image digest in the daemon e2e environment (#2659)
+- **Deps**: `pion/dtls/v3` v3.1.14 and, in the gateway UI toolchain, `vite` v8.3.7 (#2559, #2568, #2639)
+- **Helm**: leave out Zot's `helm test` hook pods, which pull `alpine:3.18`. Nothing runs `helm test`, and deployments are unchanged, but Alpine 3.18 is past end of life, so it no longer receives security updates and scanners report it as having no data rather than as clean. Anything that resolves images by rendering the chart no longer picks it up (#2636)
+- **Reconciler**: the scan task strips line breaks from the scanner's skip reason before logging it, so a record or the server it names cannot forge log entries (#2597)
+- **Gateway UI**: `cross-spawn` 7.1.2 and `minimatch` 11.0.12 in the dev toolchain (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75) (#2597)
+- **Docs**: `wcmatch` 11.2 in the MkDocs stack (GHSA-53pm-wgxf-c6qf), which needs Python 3.11 or later (#2597)
 
 ## [v1.9.2] - 2026-11-25
 
