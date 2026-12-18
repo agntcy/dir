@@ -6,6 +6,7 @@ package importcmd
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
@@ -43,6 +44,12 @@ func (a *oasfExtractorAdapter) Extract(ctx context.Context, text string) (enrich
 	// newer classes as unknown when validating against the record's schema.
 	result, err := a.ext.Extract(ctx, text, extractor.ExtractOptions{Versions: []string{a.schemaVersion}})
 	if err != nil {
+		// A model set up before an OASF release lacks its taxonomy; the SDK's
+		// error for that has no sentinel.
+		if strings.Contains(err.Error(), "unsupported OASF version") {
+			err = fmt.Errorf("%w; run `dirctl init --yes` to update the local OASF model, or use --mode static", err)
+		}
+
 		return enricherconfig.ExtractResult{}, fmt.Errorf("extract taxonomy: %w", err)
 	}
 
