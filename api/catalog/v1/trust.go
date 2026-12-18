@@ -17,6 +17,7 @@ import (
 	"net/mail"
 	"net/url"
 	"sort"
+	"strings"
 
 	coretypes "github.com/agntcy/dir/api/core/types"
 	"github.com/cyberphone/json-canonicalization/go/src/webpki.org/jsoncanonicalizer"
@@ -46,12 +47,16 @@ var (
 
 // catalogTrustManifests returns this Directory's Trust Manifests for a
 // record: one per signer whose signatures it verified, holding those
-// signatures as attestations. The contributor is this Directory, because it
+// signatures as attestations. Each attestation points at its signature on
+// GET /v1/agents/{cid}/signatures/{digest} under publicURL rather than
+// embedding it: a signature with its certificate can be large. The contributor is this Directory, because it
 // asserts the verification; the signer, and for a keyless signature its OIDC
 // issuer, are named in the manifest's extensions[SignerExtensionKey]. A
 // signature this Directory did not verify, or whose signer has no URI form, is
-// left out, and without a contributor there are no manifests.
-func catalogTrustManifests(signatures []coretypes.ObjectSignature, contributor string) []*TrustManifest {
+// left out, and without a contributor there are no manifests. The manifests
+// are this Directory's own unsigned claims: GET /v1/agents serves them, and
+// AI Catalog documents leave them out.
+func catalogTrustManifests(signatures []coretypes.ObjectSignature, contributor, publicURL, recordCID string) []*TrustManifest {
 	if contributor == "" {
 		return nil
 	}
@@ -80,11 +85,6 @@ func catalogTrustManifests(signatures []coretypes.ObjectSignature, contributor s
 			signatureBytes = []byte(sig.GetSignature())
 		}
 
-		mediaType := sig.GetContentType()
-		if mediaType == "" {
-			mediaType = "application/octet-stream"
-		}
-
 		manifest := bySigner[key]
 		if manifest == nil {
 			manifest = &TrustManifest{
@@ -94,12 +94,14 @@ func catalogTrustManifests(signatures []coretypes.ObjectSignature, contributor s
 			bySigner[key] = manifest
 		}
 
+		digest := ocidigest.FromBytes(signatureBytes).String()
 		attestation := &Attestation{
 			Type:        "record-signature",
-			Uri:         fmt.Sprintf("data:%s;base64,%s", mediaType, base64.StdEncoding.EncodeToString(signatureBytes)),
-			Digest:      new(ocidigest.FromBytes(signatureBytes).String()),
+			Uri:         SignatureURL(publicURL, recordCID, digest),
+			Digest:      new(digest),
 			Description: new("Signature over the record, verified by this Directory"),
 		}
+
 		if n := len(signatureBytes); n <= math.MaxUint32 {
 			attestation.Size = new(uint32(n))
 		}
@@ -235,4 +237,10 @@ func setDataDigest(entry *CatalogEntry) error {
 	entry.Digest = new("sha256:" + hex.EncodeToString(sum[:]))
 
 	return nil
+}
+
+// SignatureURL is where GET /v1/agents/{cid}/signatures/{digest} serves the
+// record signature with that digest, under publicURL.
+func SignatureURL(publicURL, cid, digest string) string {
+	return strings.TrimRight(publicURL, "/") + "/v1/agents/" + url.PathEscape(cid) + "/signatures/" + url.PathEscape(digest)
 }

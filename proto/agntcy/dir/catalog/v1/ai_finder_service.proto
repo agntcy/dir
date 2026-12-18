@@ -37,6 +37,13 @@ service AIFinderService {
     option (google.api.http) = {get: "/v1/agents/{cid}/export"};
   }
 
+  // GetAgentSignature returns one signature over an agent record that this
+  // Directory verified, by its digest: the bytes a record-signature
+  // attestation of the record's Trust Manifests points at.
+  rpc GetAgentSignature(GetAgentSignatureRequest) returns (google.api.HttpBody) {
+    option (google.api.http) = {get: "/v1/agents/{cid}/signatures/{digest}"};
+  }
+
   // GetWellKnownCatalog returns the AI Catalog well-known document at the
   // RFC 8615 URI. The well-known URI serves an ordinary AICatalog.
   rpc GetWellKnownCatalog(GetWellKnownCatalogRequest) returns (GetWellKnownCatalogResponse) {
@@ -176,6 +183,20 @@ message GetAgentResponse {
 }
 
 // ExportAgentRequest selects an agent and the format to render it in.
+message GetAgentSignatureRequest {
+  // Content-addressable identifier of the agent record.
+  string cid = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+
+  // Digest of the signature bytes, as "<algorithm>:<hex>".
+  string digest = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+}
+
 message ExportAgentRequest {
   // Content-addressable identifier of the agent record.
   string cid = 1 [(buf.validate.field).string = {

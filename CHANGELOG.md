@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Server**: SQLite enables foreign keys on every pooled connection, not only the first. On the others, deleting a record did not cascade to its modules, skills and locators, and a record pushed again after a delete listed each module twice (#2641)
+- **Gateway UI**: the detail view shows the document an entry links by `url` with its `digest` (only the link and digest when it cannot be fetched), lists the entries of a linked nested catalog, and downloads an entry from its `url`; it no longer reads a CID out of identifiers (#2655)
+- **Gateway**: `GET /v1/agents/{id}` also takes an entry identifier, and adds to each scan report summary that scanner's findings and, for an AI Catalog, the verdict on each of its entries; the UI shows one artifact and a catalog differently, with each catalog entry's scan (#2655)
+- **Gateway**: AI Catalog documents (`/.well-known/ai-catalog.json`, `/v1/catalog`, nested exports) leave out Directory-only extensions, which `GET /v1/agents` keeps along with the artifact size; a type-filtered `/v1/catalog` lists a record with several artifacts as its artifact of that type; record-signature attestations point at `GET /v1/agents/{cid}/signatures/{digest}` instead of embedding the signature (#2655)
+- **Gateway**: `GET /v1/catalog` (and the well-known's sub-catalogs) with no `page_size` serves its default page of 20 entries, with the next page's token in its paging extension, instead of an index of nested pages of 100 (#2622): a catalog stays one document of a bounded size (#2655)
+- **Gateway**: the Trust Manifests in which this Directory attests the record signatures it verified are served on `GET /v1/agents` only: it does not sign them, so AI Catalog documents leave them out (#2655)
 
 ## [v1.9.2] - 2026-11-25
 

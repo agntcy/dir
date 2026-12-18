@@ -15,6 +15,7 @@ import (
 	"github.com/agntcy/dir/server/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/api/httpbody"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -23,16 +24,34 @@ import (
 func exportAICatalog(t *testing.T, modules ...*oasftypesv1.Module) ([]byte, error) {
 	t.Helper()
 
+	body, err := exportAICatalogBody(t, modules...)
+
+	return body.GetData(), err
+}
+
+func exportAICatalogBody(t *testing.T, modules ...*oasftypesv1.Module) (*httpbody.HttpBody, error) {
+	t.Helper()
+
 	record := corev1.New(&oasftypesv1.Record{SchemaVersion: "1.2.0", Name: "example", Version: "1.0.0", Modules: modules})
 	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{}, servesEverything(),
 		config.HTTPGatewayConfig{PublicURL: "https://dir.example"}, &fakeStoreAPI{record: record})
 
-	resp, err := ctrl.ExportAgent(t.Context(), &catalogv1.ExportAgentRequest{Cid: "cid123", Format: exportfmt.FormatAICatalog})
-	if err != nil {
-		return nil, err //nolint:wrapcheck // the tests read its status
-	}
+	return ctrl.ExportAgent(t.Context(), &catalogv1.ExportAgentRequest{Cid: "cid123", Format: exportfmt.FormatAICatalog}) //nolint:wrapcheck // the tests read its status
+}
 
-	return resp.GetData(), nil
+// Only a nested catalog this Directory generates is an AI Catalog response,
+// the one its gateway signs; a stored catalog keeps its publisher's signature.
+func TestExportAgent_AICatalogContentType(t *testing.T) {
+	stored, err := exportAICatalogBody(t, artifactModule(t, catalogv1.AICatalogModuleName, catalogv1.CatalogMediaType, []byte(`{"specVersion":"1.0","entries":[]}`)))
+	require.NoError(t, err)
+	assert.NotEqual(t, catalogv1.CatalogMediaType, stored.GetContentType())
+
+	nested, err := exportAICatalogBody(t,
+		artifactModule(t, catalogv1.A2AModuleName, catalogv1.ProtocolA2ACardJsonMediaType, []byte(`{"name":"agent"}`)),
+		artifactModule(t, catalogv1.MCPModuleName, catalogv1.ProtocolMCPServerJsonMediaType, []byte(`{"name":"io.example/server"}`)),
+	)
+	require.NoError(t, err)
+	assert.Equal(t, catalogv1.CatalogMediaType, nested.GetContentType())
 }
 
 func artifactModule(t *testing.T, name, mediaType string, payload []byte) *oasftypesv1.Module {

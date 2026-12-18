@@ -10,7 +10,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"math"
@@ -19,6 +18,7 @@ import (
 	oasftypesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	coretypes "github.com/agntcy/dir/api/core/types"
 	corev1 "github.com/agntcy/dir/api/core/v1"
+	ocidigest "github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -91,12 +91,11 @@ func TestCatalogTrustManifests_RawSignatureAndUnknownSigner(t *testing.T) {
 	t.Parallel()
 
 	manifests := catalogTrustManifests([]coretypes.ObjectSignature{
-		// A signature that is not base64 is attested as its raw bytes, and
-		// one without a content type as application/octet-stream.
+		// A signature that is not base64 is attested as its raw bytes.
 		fakeSignature{signature: "raw signature", status: "verified", signerType: "key", publicKey: testP384Key},
 		// A signer of an unknown type has no URI form.
 		fakeSignature{signature: "raw signature", status: "verified", signerType: "x509"},
-	}, "https://ai-catalog.example")
+	}, "https://ai-catalog.example", "https://ai-catalog.example", "cid123")
 
 	require.Len(t, manifests, 1)
 	assert.Equal(t, map[string]any{
@@ -105,7 +104,9 @@ func TestCatalogTrustManifests_RawSignatureAndUnknownSigner(t *testing.T) {
 	require.Len(t, manifests[0].GetAttestations(), 1)
 
 	attestation := manifests[0].GetAttestations()[0]
-	assert.Equal(t, "data:application/octet-stream;base64,"+base64.StdEncoding.EncodeToString([]byte("raw signature")), attestation.GetUri())
+	// The attestation points at the signature on the DIR API instead of embedding it.
+	assert.Equal(t, "https://ai-catalog.example/v1/agents/cid123/signatures/"+attestation.GetDigest(), attestation.GetUri())
+	assert.Equal(t, ocidigest.FromBytes([]byte("raw signature")).String(), attestation.GetDigest())
 	assert.Equal(t, uint32(len("raw signature")), attestation.GetSize())
 }
 
