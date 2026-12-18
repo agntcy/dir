@@ -4,10 +4,12 @@
 
 """Render the WinGet manifests for a dirctl release.
 
-The manifests describe the Windows zip the release workflow uploads
-(dirctl-<tag>-windows-amd64.zip, holding dirctl.exe) as a zip installer with a
-nested portable executable. The installer hash is computed from the published
-asset, so run this after the release is public.
+The manifests describe the Windows zips the release workflow uploads
+(dirctl-<tag>-windows-amd64.zip and dirctl-<tag>-windows-arm64.zip, each holding
+dirctl.exe) as zip installers with a nested portable executable. The installer
+hashes are computed from the published assets, so run this after the release is
+public. A release cut before the arm64 build existed has only the amd64 zip, so
+the arm64 installer is optional.
 """
 
 from __future__ import annotations
@@ -38,8 +40,16 @@ SHA256_PATTERN = re.compile(r"^[0-9A-F]{64}$")
 URL_PATTERN = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/releases/download/[^\s]+\.zip$")
 
 
-def installer_name(version: str) -> str:
-    return f"dirctl-v{version}-windows-amd64.zip"
+# (WinGet architecture, release asset architecture, required). The arm64 zip is
+# missing from releases cut before it was built.
+ARCHITECTURES = [
+    ("x64", "amd64", True),
+    ("arm64", "arm64", False),
+]
+
+
+def installer_name(version: str, asset_arch: str) -> str:
+    return f"dirctl-v{version}-windows-{asset_arch}.zip"
 
 
 def github_headers() -> dict[str, str]:
@@ -84,7 +94,7 @@ def ensure_privacy_policy(tag: str) -> None:
         raise SystemExit(f"failed to check {PRIVACY_PATH} at {tag}: HTTP {error.code}") from error
 
 
-def render(version: str, release_date: str, installer_url: str, installer_sha256: str, tag: str) -> dict[str, str]:
+def render(version: str, release_date: str, installers: list[dict[str, str]], tag: str) -> dict[str, str]:
     """Return the file name and content of each manifest."""
     release_url = f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
 
@@ -97,6 +107,16 @@ ManifestType: version
 ManifestVersion: {MANIFEST_VERSION}
 """
 
+    installer_entries = "\n".join(
+        f"""- Architecture: {installer["architecture"]}
+  InstallerUrl: {installer["url"]}
+  InstallerSha256: {installer["sha256"]}
+  NestedInstallerFiles:
+  - RelativeFilePath: dirctl.exe
+    PortableCommandAlias: dirctl"""
+        for installer in installers
+    )
+
     installer_manifest = f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.{MANIFEST_VERSION}.schema.json
 
 PackageIdentifier: {PACKAGE_IDENTIFIER}
@@ -107,12 +127,7 @@ Commands:
 - dirctl
 ReleaseDate: {release_date}
 Installers:
-- Architecture: x64
-  InstallerUrl: {installer_url}
-  InstallerSha256: {installer_sha256}
-  NestedInstallerFiles:
-  - RelativeFilePath: dirctl.exe
-    PortableCommandAlias: dirctl
+{installer_entries}
 ManifestType: installer
 ManifestVersion: {MANIFEST_VERSION}
 """
@@ -166,7 +181,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--tag", required=True, help="Release tag, for example v1.8.0.")
     parser.add_argument("--output-dir", type=Path, default=Path("dist/winget"), help="Where to write the manifests.")
     parser.add_argument("--github-output", type=Path, help="GitHub Actions output file to append the manifest metadata to.")
-    parser.add_argument("--installer-zip", type=Path, help="Use this local zip for the hash instead of downloading the release asset (testing).")
+    parser.add_argument("--installer-zip", type=Path, help="Use this local amd64 zip for the hash instead of downloading the release asset (testing).")
+    parser.add_argument("--installer-zip-arm64", type=Path, help="Use this local arm64 zip for the hash instead of downloading the release asset (testing). Omit to skip the arm64 installer.")
     parser.add_argument("--release-date", help="YYYY-MM-DD, instead of the release's publication date (testing).")
     return parser.parse_args()
 
@@ -179,41 +195,59 @@ def main() -> int:
         raise SystemExit(f"expected a stable release tag like v1.8.0, got: {args.tag}")
     version = match.group("version")
 
-    name = installer_name(version)
-    installer_url = f"https://github.com/{REPOSITORY}/releases/download/{args.tag}/{name}"
+    local_zips = {"amd64": args.installer_zip, "arm64": args.installer_zip_arm64}
+    installers: list[dict[str, str]] = []
 
     if args.installer_zip:
-        with args.installer_zip.open("rb") as handle:
-            installer_sha256 = sha256_of_stream(handle)
         release_date = args.release_date
         if not release_date:
             raise SystemExit("--release-date is required with --installer-zip")
+        assets = {}
     else:
         ensure_privacy_policy(args.tag)
         release = fetch_release(args.tag)
         assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
-        if name not in assets:
-            raise SystemExit(f"release {args.tag} has no asset {name}; it must be built by the release workflow")
         if release.get("draft"):
             raise SystemExit(f"release {args.tag} is still a draft; publish it first so the installer URL is public")
         if release.get("prerelease"):
             raise SystemExit(f"release {args.tag} is a prerelease; only stable releases are published to WinGet")
-        with open_url(assets[name]) as response:
-            installer_sha256 = sha256_of_stream(response)
         release_date = release["published_at"][:10]
+
+    for architecture, asset_arch, required in ARCHITECTURES:
+        name = installer_name(version, asset_arch)
+        installer_url = f"https://github.com/{REPOSITORY}/releases/download/{args.tag}/{name}"
+
+        if args.installer_zip:
+            zip_path = local_zips[asset_arch]
+            if zip_path is None:
+                if required:
+                    raise SystemExit(f"--installer-zip is required for the {asset_arch} installer")
+                continue
+            with zip_path.open("rb") as handle:
+                installer_sha256 = sha256_of_stream(handle)
+        else:
+            if name not in assets:
+                if not required:
+                    print(f"release {args.tag} has no asset {name}; skipping the {architecture} installer")
+                    continue
+                raise SystemExit(f"release {args.tag} has no asset {name}; it must be built by the release workflow")
+            with open_url(assets[name]) as response:
+                installer_sha256 = sha256_of_stream(response)
+
+        if not SHA256_PATTERN.match(installer_sha256):
+            raise SystemExit(f"bad installer hash: {installer_sha256}")
+        if not URL_PATTERN.match(installer_url):
+            raise SystemExit(f"bad installer URL: {installer_url}")
+        installers.append({"architecture": architecture, "url": installer_url, "sha256": installer_sha256})
 
     if not DATE_PATTERN.match(release_date):
         raise SystemExit(f"bad release date: {release_date}")
-    if not SHA256_PATTERN.match(installer_sha256):
-        raise SystemExit(f"bad installer hash: {installer_sha256}")
-    if not URL_PATTERN.match(installer_url):
-        raise SystemExit(f"bad installer URL: {installer_url}")
 
     package_dir = "/".join(["manifests", PACKAGE_IDENTIFIER[0].lower(), *PACKAGE_IDENTIFIER.split("."), version])
     target = args.output_dir / package_dir
     target.mkdir(parents=True, exist_ok=True)
 
-    for file_name, content in render(version, release_date, installer_url, installer_sha256, args.tag).items():
+    for file_name, content in render(version, release_date, installers, args.tag).items():
         (target / file_name).write_text(content, encoding="utf-8", newline="\n")
         print(f"wrote {target / file_name}")
 
@@ -225,7 +259,7 @@ def main() -> int:
                 "package_identifier": PACKAGE_IDENTIFIER,
                 "package_version": version,
                 "release_url": f"https://github.com/{REPOSITORY}/releases/tag/{args.tag}",
-                "installer_sha256": installer_sha256,
+                **{f"installer_sha256_{i['architecture']}": i["sha256"] for i in installers},
             },
         )
 

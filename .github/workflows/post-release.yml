@@ -52,8 +52,8 @@ jobs:
 
   winget:
     name: WinGet
-    # Stable releases only. The release is published by now, so the Windows zip
-    # has a public URL to hash.
+    # Stable releases only. The release is published by now, so the Windows zips
+    # have public URLs to hash.
     if: startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease
     uses: ./.github/workflows/reusable-winget.yaml
     with:

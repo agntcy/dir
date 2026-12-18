@@ -48,3 +48,37 @@ jobs:
       - name: Run daemon smoke tests
         run: |
           task e2e:test:daemon:default
+
+  # dirctl is published for Windows arm64, cross-compiled on Linux at release
+  # time. Build it natively here so a binary that compiles but cannot start on
+  # arm64 Windows fails the PR instead of the release.
+  windows-arm64-smoke:
+    name: Windows arm64 CLI smoke test
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Install Task
+        uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: "**/*.sum"
+          cache: true
+
+      - name: Build dirctl
+        run: |
+          task cli:compile
+
+      - name: Smoke test dirctl
+        run: |
+          ls -l .bin
+          .bin/dirctl.exe --help
