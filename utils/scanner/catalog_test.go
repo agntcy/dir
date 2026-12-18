@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -79,10 +81,11 @@ func TestRecordCatalogEntries_InlineEntriesOfRequestedType(t *testing.T) {
 	})
 
 	got := catalogTargets(recordCatalogEntries(rec, catalogTypeA2ACard))
-	want := []string{"/modules/1/artifact/json/entries/0", "/modules/1/artifact/json/entries/5"}
+	// A sub-catalog's entries are scanned with the catalog's, under the sub-catalog's entry.
+	want := []string{"/modules/1/artifact/json/entries/0", "/modules/1/artifact/json/entries/3/data/entries/0", "/modules/1/artifact/json/entries/5"}
 
 	if !slices.Equal(got, want) {
-		t.Errorf("targets = %v, want %v (url, null-data, and nested entries are not scanned)", got, want)
+		t.Errorf("targets = %v, want %v (url and null-data entries are not scanned)", got, want)
 	}
 }
 
@@ -174,8 +177,8 @@ func TestLocateEndpoints_CatalogMCPEntries(t *testing.T) {
 					map[string]any{"type": "streamable-http", "url": "https://module.example/mcp"},
 				},
 			}},
-			// Directory's projection of an MCP module.
-			map[string]any{"identifier": "projected", "type": catalogTypeMCPCard, "data": map[string]any{
+			// Directory's projection of an MCP module, typed as the registry server.json it is.
+			map[string]any{"identifier": "projected", "type": catalogTypeMCPServer, "data": map[string]any{
 				"connections": []any{
 					map[string]any{"type": "stdio", "command": "server"},
 					map[string]any{"type": "sse", "url": "https://projected.example/sse"},
@@ -188,11 +191,12 @@ func TestLocateEndpoints_CatalogMCPEntries(t *testing.T) {
 	want := []locatedEndpoint{
 		{url: "https://module.example/mcp", target: "/modules/0"},
 		{url: "https://card.example/mcp", target: "/modules/1/artifact/json/entries/0"},
+		{url: "https://module.example/mcp", target: "/modules/1/artifact/json/entries/0"},
 		{url: "https://projected.example/sse", target: "/modules/1/artifact/json/entries/1"},
 	}
 
 	if !slices.Equal(got, want) {
-		t.Errorf("located = %+v, want %+v (a URL already declared by a module is not scanned again)", got, want)
+		t.Errorf("located = %+v, want %+v (a URL is kept for each target that declares it)", got, want)
 	}
 }
 
@@ -365,7 +369,7 @@ func TestCatalogEntryNames(t *testing.T) {
 		"specVersion": "1.0",
 		"entries": []any{
 			map[string]any{"identifier": "urn:example:weather", "version": "1.2.0", "type": catalogTypeMCPCard, "data": map[string]any{"name": "weather"}},
-			map[string]any{"identifier": "urn:example:cards", "type": catalogTypeA2ACard, "url": "https://example.com/card.json"},
+			map[string]any{"identifier": "urn:example:cards", "type": catalogTypeA2ACard, "url": "https://example.com/card.json", "digest": "sha256:abc"},
 			map[string]any{"type": catalogTypeMCPCard, "data": map[string]any{"name": "nameless"}},
 			map[string]any{"identifier": "urn:example:outer", "type": "application/ai-catalog+json", "data": map[string]any{
 				"entries": []any{
@@ -376,10 +380,13 @@ func TestCatalogEntryNames(t *testing.T) {
 	})
 
 	got := CatalogEntryNames(rec)
+	outer := CatalogEntryName{Identifier: "urn:example:outer"}
 	want := map[string]CatalogEntryName{
 		"/modules/1/artifact/json/entries/0": {Identifier: "urn:example:weather", Version: "1.2.0"},
-		"/modules/1/artifact/json/entries/1": {Identifier: "urn:example:cards"},
-		"/modules/1/artifact/json/entries/3": {Identifier: "urn:example:outer"},
+		"/modules/1/artifact/json/entries/1": {Identifier: "urn:example:cards", Digest: "sha256:abc"},
+		"/modules/1/artifact/json/entries/3": outer,
+		// A sub-catalog's entry, named under the sub-catalog's.
+		"/modules/1/artifact/json/entries/3/data/entries/0": {Identifier: "urn:example:nested", SubCatalog: &outer},
 	}
 
 	if len(got) != len(want) {
@@ -387,8 +394,44 @@ func TestCatalogEntryNames(t *testing.T) {
 	}
 
 	for target, name := range want {
-		if got[target] != name {
+		if !reflect.DeepEqual(got[target], name) {
 			t.Errorf("target %s = %+v, want %+v", target, got[target], name)
+		}
+	}
+}
+
+func TestCatalogEntryNames_FirstEntriesOnly(t *testing.T) {
+	t.Parallel()
+
+	entries := func(prefix string, n int) []any {
+		out := make([]any, 0, n)
+		for i := range n {
+			out = append(out, map[string]any{"identifier": fmt.Sprintf("urn:example:%s-%d", prefix, i), "type": catalogTypeMCPCard, "data": map[string]any{"name": "x"}})
+		}
+
+		return out
+	}
+
+	// The first entry is a sub-catalog; both list more entries than a scan reads.
+	root := entries("root", maxCatalogEntries+5)
+	root[0] = map[string]any{"identifier": "urn:example:sub", "type": catalogTypeCatalog, "data": map[string]any{"entries": entries("sub", maxCatalogEntries+5)}}
+
+	got := CatalogEntryNames(catalogRecord(t, map[string]any{"specVersion": "1.0", "entries": root}))
+
+	const base = "/modules/1/artifact/json/entries/"
+	if len(got) != 2*maxCatalogEntries {
+		t.Errorf("want %d names, the first %d of the catalog and of its sub-catalog, got %d", 2*maxCatalogEntries, maxCatalogEntries, len(got))
+	}
+
+	for _, target := range []string{base + "19", base + "0/data/entries/19"} {
+		if _, ok := got[target]; !ok {
+			t.Errorf("want %s read", target)
+		}
+	}
+
+	for _, target := range []string{base + "20", base + "0/data/entries/20"} {
+		if _, ok := got[target]; ok {
+			t.Errorf("want %s, past the cap, not read", target)
 		}
 	}
 }

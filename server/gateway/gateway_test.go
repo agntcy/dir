@@ -168,3 +168,25 @@ func TestCatalogContentType(t *testing.T) {
 		assert.Equal(t, want, recorder.Header().Get("Content-Type"), path)
 	}
 }
+
+func TestWithEntryIdentifiers(t *testing.T) {
+	t.Parallel()
+
+	const cid = "baeareic6wmqc2q3ts4n3ihvmpev4se23ckuif6xyceiloe4lml7tlbg7su"
+
+	var got string
+
+	handler := withEntryIdentifiers(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.URL.Path }))
+
+	for path, want := range map[string]string{
+		"/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid + ":a2a":        "/v1/agents/" + cid,
+		"/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid:                 "/v1/agents/" + cid,
+		"/v1/agents/" + cid:                                                      "/v1/agents/" + cid,
+		"/v1/agents/" + cid + "/export":                                          "/v1/agents/" + cid + "/export",
+		"/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid + ":mcp/export": "/v1/agents/urn:air:registry.test:org.agntcy/ref/" + cid + ":mcp/export",
+		"/v1/agents/urn:air:acme.test:weather:mcp":                               "/v1/agents/urn:air:acme.test:weather:mcp",
+	} {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+		assert.Equal(t, want, got, path)
+	}
+}

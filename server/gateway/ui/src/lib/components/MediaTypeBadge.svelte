@@ -13,6 +13,7 @@
 		type.includes('a2a') ? 'bg-accent-teal text-accent-teal-ink' :
 		type.includes('mcp') ? 'bg-brand-200 text-brand-600' :
 		type.includes('agent-skills') ? 'bg-[#fdeccc] text-[#8a5a06]' :
+		type.includes('ai-catalog') ? 'bg-[#e8e3fb] text-[#4b3aa8]' :
 		'bg-surface-tag text-ink'
 	);
 </script>

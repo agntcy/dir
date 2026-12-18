@@ -18,9 +18,6 @@ const (
 
 	// agentListMaxPageSize bounds the page size; larger values are clamped.
 	agentListMaxPageSize uint32 = 100
-	// catalogPageSize is the size of the pages a catalog is split into when a
-	// request names no page.
-	catalogPageSize = agentListMaxPageSize
 
 	// agentListMaxOrderByClauses caps the number of sort fields.
 	agentListMaxOrderByClauses = 8

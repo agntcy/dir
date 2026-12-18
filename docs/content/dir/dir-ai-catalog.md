@@ -67,8 +67,9 @@ An imported AI Catalog becomes one record that stores the document unchanged, si
 
 When a record only links the payload, `dirctl export` and `dirctl install` fetch it over `https` and check it against the digest and size first. Two flags change that:
 
-- `--allow-http` also allows plain `http`, and private or local addresses, for example a local file server;
-- `--max-artifact-size` bounds the payload, in bytes (default 512 MiB).
+- `--allow-http` also allows plain `http`;
+- `--allow-private` also allows private or local addresses, for example a local file server (with `--allow-http` when it serves plain `http`);
+- `--max-artifact-size` bounds the payload, in bytes (default 64 MiB).
 
 ## Directory as an AI Catalog
 

@@ -95,7 +95,7 @@ for [discovery](dir-component-routing.md) (`--name`, `--version`, `--module`, `-
 | `mcp-cursor` | `.json` | Cursor IDE MCP configuration JSON (`.cursor/mcp.json` `mcpServers` shape) |
 
 A payload the record only links is fetched over `https` and checked against the artifact's
-digest and size first (`--allow-http`, `--max-artifact-size`).
+digest and size first (`--allow-http`, `--allow-private`, `--max-artifact-size`).
 
 Batch behaviour varies by format: `a2a`, `mcp`, `ai-catalog` and `oasf` produce one file per record,
 `agent-skill` produces one subdirectory per skill, and `mcp-ghcopilot` / `mcp-claudecode` / `mcp-cursor`

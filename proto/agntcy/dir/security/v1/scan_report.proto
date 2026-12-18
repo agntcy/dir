@@ -40,7 +40,8 @@ enum Severity {
 // EntryScan rolls up every invocation of one scanner against one AI Catalog
 // entry. MCP runs several subcommands against an entry; those invocations are
 // combined here. The entry is named by its catalog identifier and version,
-// which stay meaningful outside the record that carried it.
+// which stay meaningful outside the record that carried it, and pinned by its
+// digest.
 message EntryScan {
   // Stable identifier of the AI Catalog entry. Within one catalog it is unique
   // on its own when version is empty, and together with version when set.
@@ -60,6 +61,11 @@ message EntryScan {
 
   // Artifact version from the entry. Empty when the entry does not set one.
   string version = 6;
+
+  // Digest the entry pins its artifact to, as "<algorithm>:<hex>". Empty when
+  // the entry does not set one. A client matching this scan to an entry of
+  // another catalog compares it, since identifiers are the publisher's choice.
+  string digest = 7;
 }
 
 // Finding is a single issue identified by a scanner.

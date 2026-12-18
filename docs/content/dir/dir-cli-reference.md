@@ -459,8 +459,9 @@ A2A-only record, points you to `dirctl export`.
 | `--dry-run` | Preview the plan without writing | `false` |
 | `--yes` / `-y` | Skip the confirmation prompt | `false` |
 | `--pin` | Hold the package at the version that was installed. Implied when the reference names an explicit `:version` | `false` |
-| `--allow-http` | Fetch a linked artifact over plain `http`, and from private or local addresses | `false` |
-| `--max-artifact-size` | Largest linked artifact to fetch, in bytes | `536870912` |
+| `--allow-http` | Fetch a linked artifact over plain `http` too | `false` |
+| `--allow-private` | Fetch a linked artifact from private or local addresses too | `false` |
+| `--max-artifact-size` | Largest linked artifact to fetch, in bytes | `67108864` |
 
 Valid agent IDs: `claude-code`, `claude-desktop`, `cursor`, `vscode`, `windsurf`,
 `cline`, `roo`, `gemini`, `opencode`, `zed`, `continue`, `codex` (see
@@ -1441,8 +1442,9 @@ Pull a record and transform it to the requested format.
 |------|-------------|---------|
 | `--format` | Export format (see table above); **required** | - |
 | `--output-file` | File path to write the exported data (default: stdout) | - |
-| `--allow-http` | Fetch a linked artifact over plain `http`, and from private or local addresses | `false` |
-| `--max-artifact-size` | Largest linked artifact to fetch, in bytes | `536870912` |
+| `--allow-http` | Fetch a linked artifact over plain `http` too | `false` |
+| `--allow-private` | Fetch a linked artifact from private or local addresses too | `false` |
+| `--max-artifact-size` | Largest linked artifact to fetch, in bytes | `67108864` |
 
 **Batch Export Flags:**
 

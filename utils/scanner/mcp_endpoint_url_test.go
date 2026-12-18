@@ -6,8 +6,12 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
+
+	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
+	corev1 "github.com/agntcy/dir/api/core/v1"
 )
 
 // Endpoint URLs arrive in externally published records, so validateEndpointURL
@@ -196,6 +200,38 @@ func TestExtractEndpoints_DeduplicatesURLs(t *testing.T) {
 
 	if len(got.Findings) != wantFindings {
 		t.Errorf("eight copies of one URL should scan once: want %d findings, got %d", wantFindings, len(got.Findings))
+	}
+}
+
+// A URL several targets declare is scanned once, and each target gets that
+// scan's invocations, so every catalog entry behind one endpoint has a verdict.
+func TestRunEndpointScan_SharedURLScannedOnceForEveryTarget(t *testing.T) {
+	t.Parallel()
+
+	const shared = "https://shared.example.com/mcp"
+
+	r := NewMCPRunner(MCPConfig{CLIPath: fakeCLIPath(t)})
+	rec := corev1.New(&typesv1.Record{
+		SchemaVersion: "1.0.0",
+		Name:          "two-mcp",
+		Version:       "1.0.0",
+		Modules:       []*typesv1.Module{mcpModule(shared), mcpModule(shared)},
+	})
+
+	got, invocations := r.runEndpointScan(context.Background(), rec)
+
+	if want := len(endpointSubcommands); len(got.Findings) != want {
+		t.Errorf("the record's result should count one scan: want %d findings, got %d", want, len(got.Findings))
+	}
+
+	perTarget := map[string]int{}
+	for _, inv := range invocations {
+		perTarget[inv.Target]++
+	}
+
+	want := map[string]int{"/modules/0": len(endpointSubcommands), "/modules/1": len(endpointSubcommands)}
+	if !maps.Equal(perTarget, want) {
+		t.Errorf("invocations per target = %v, want %v", perTarget, want)
 	}
 }
 
