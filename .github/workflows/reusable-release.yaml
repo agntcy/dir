@@ -66,16 +66,18 @@ jobs:
       # WinGet installs an archive, not a bare binary, and the raw Windows asset has
       # no .exe extension. The zip holds dirctl.exe at its root, as the manifest
       # rendered by reusable-winget.yaml expects.
-      - name: Package Windows zip
+      - name: Package Windows zips
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          staging="$(mktemp -d)"
-          cp .bin/dirctl-windows-amd64 "$staging/dirctl.exe"
-          cp LICENSE.md "$staging/LICENSE.md"
-          (cd "$staging" && zip -q "$GITHUB_WORKSPACE/.bin/dirctl-${RELEASE_TAG}-windows-amd64.zip" dirctl.exe LICENSE.md)
-          unzip -l ".bin/dirctl-${RELEASE_TAG}-windows-amd64.zip"
+          for arch in amd64 arm64; do
+            staging="$(mktemp -d)"
+            cp ".bin/dirctl-windows-${arch}" "$staging/dirctl.exe"
+            cp LICENSE.md "$staging/LICENSE.md"
+            (cd "$staging" && zip -q "$GITHUB_WORKSPACE/.bin/dirctl-${RELEASE_TAG}-windows-${arch}.zip" dirctl.exe LICENSE.md)
+            unzip -l ".bin/dirctl-${RELEASE_TAG}-windows-${arch}.zip"
+          done
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -123,26 +125,22 @@ jobs:
         arch: [amd64, arm64]
     steps:
       - name: Checkout code
-        if: ${{ !(contains(matrix.os, 'windows') && contains(matrix.arch, 'arm64')) }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
       - name: Download CLI artifacts
-        if: ${{ !(contains(matrix.os, 'windows') && contains(matrix.arch, 'arm64')) }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: cli-artifacts
           path: .bin
 
       - name: Verify file
-        if: ${{ !(contains(matrix.os, 'windows') && contains(matrix.arch, 'arm64')) }}
         run: |
           ls -l .bin
           file .bin/dirctl-${{ matrix.os }}-${{ matrix.arch }}
 
       - name: Upload CLI Release Asset
-        if: ${{ !(contains(matrix.os, 'windows') && contains(matrix.arch, 'arm64')) }}
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -153,13 +151,13 @@ jobs:
           draft: true
 
       - name: Upload Windows zip Release Asset
-        if: ${{ matrix.os == 'windows' && matrix.arch == 'amd64' }}
+        if: ${{ matrix.os == 'windows' }}
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ inputs.release_tag }}
-          files: .bin/dirctl-${{ inputs.release_tag }}-windows-amd64.zip
+          files: .bin/dirctl-${{ inputs.release_tag }}-windows-${{ matrix.arch }}.zip
           append_body: true
           draft: true
 

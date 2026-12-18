@@ -43,10 +43,4 @@ tasks:
           matrix:
             OS: ["linux", "darwin", "windows"]
             ARCH: ["amd64", "arm64"]
-        cmd: |
-          # Skip unsupported combinations (e.g., Windows ARM64)
-          if [ "{{.ITEM.OS}}" = "windows" ] && [ "{{.ITEM.ARCH}}" = "arm64" ]; then
-            echo "Skipping unsupported platform: {{.ITEM.OS}}/{{.ITEM.ARCH}}"
-          else
-            GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} BINARY_NAME=dirctl-{{.ITEM.OS}}-{{.ITEM.ARCH}} task cli:compile
-          fi
+        cmd: GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} BINARY_NAME=dirctl-{{.ITEM.OS}}-{{.ITEM.ARCH}} task cli:compile
