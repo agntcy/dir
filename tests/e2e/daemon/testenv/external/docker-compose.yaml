@@ -10,7 +10,7 @@ services:
         condition: on-failure
 
   postgres:
-    image: docker.io/bitnami/postgresql:latest@sha256:0d2c08b19e3897190f19a8da20e6546157c08618d17fede12acd89d56485c4de
+    image: docker.io/bitnami/postgresql:latest@sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -37,7 +37,7 @@ services:
   # tests/e2e/daemon/01_daemon_test.go. See issue #1780.
   service-a2a:
     profiles: ["runtime-discovery"]
-    image: nginx:latest@sha256:417da772034f225feb080c04b6c7bd56a046041b5e6240aebf0971e6bcdba1a9
+    image: nginx:latest@sha256:de707b1306d43065f013aa76e07e2730dc380dd813e45cfd4d36a3cd54fc195d
     labels:
       - "test.org.agntcy/discover=true"
       - "test.org.agntcy/agent-type=a2a"
