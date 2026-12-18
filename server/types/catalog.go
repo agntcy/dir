@@ -13,6 +13,10 @@ type CatalogFilters struct {
 	// TrustContributor is not a filter: it names this Directory as the
 	// contributor of the entries' Trust Manifests.
 	TrustContributor string
+
+	// PublicURL is not a filter: the Directory's public URL, the publisher of
+	// the entry identifiers and the base of the exports that entries link.
+	PublicURL string
 }
 
 type MediaTypeFilter struct {
@@ -70,6 +74,12 @@ func WithMediaTypeFilters(filters ...MediaTypeFilter) CatalogFilterOption {
 func WithTrustContributor(contributor string) CatalogFilterOption {
 	return func(cfg *CatalogFilters) {
 		cfg.TrustContributor = contributor
+	}
+}
+
+func WithPublicURL(publicURL string) CatalogFilterOption {
+	return func(cfg *CatalogFilters) {
+		cfg.PublicURL = publicURL
 	}
 }
 
