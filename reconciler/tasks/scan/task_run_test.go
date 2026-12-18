@@ -5,7 +5,13 @@ package scan
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +20,7 @@ import (
 	gormdb "github.com/agntcy/dir/server/database/gorm"
 	"github.com/agntcy/dir/server/types"
 	"github.com/agntcy/dir/utils/scanner"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // runDB returns the same records on every pass, as GetRecordsNeedingScan does
@@ -23,6 +30,12 @@ type runDB struct {
 
 	cids    []string
 	upserts int
+
+	// What was stored, in order: each scan report with its schedule, and the
+	// last invocations of each scanner.
+	reports   []types.ScanReportObject
+	schedules []types.ScanSchedule
+	results   map[string][]types.ScanResultObject
 }
 
 func (d *runDB) GetRecordsNeedingScan(time.Duration) ([]coretypes.Record, error) {
@@ -34,13 +47,23 @@ func (d *runDB) GetRecordsNeedingScan(time.Duration) ([]coretypes.Record, error)
 	return records, nil
 }
 
-func (d *runDB) UpsertScanReport(types.ScanReportObject, types.ScanSchedule) error {
+func (d *runDB) UpsertScanReport(report types.ScanReportObject, schedule types.ScanSchedule) error {
 	d.upserts++
+	d.reports = append(d.reports, report)
+	d.schedules = append(d.schedules, schedule)
 
 	return nil
 }
 
-func (d *runDB) ReplaceScanResults(string, string, []types.ScanResultObject) error { return nil }
+func (d *runDB) ReplaceScanResults(_, scannerType string, results []types.ScanResultObject) error {
+	if d.results == nil {
+		d.results = map[string][]types.ScanResultObject{}
+	}
+
+	d.results[scannerType] = results
+
+	return nil
+}
 
 type runStore struct {
 	types.StoreAPI
@@ -187,5 +210,115 @@ func TestRun_RemembersOnlyRecordsNoRunnerAppliesTo(t *testing.T) {
 
 	if _, remembered := task.notApplicable["missing"]; remembered {
 		t.Error("a record that could not be pulled is remembered as not applicable")
+	}
+}
+
+// A catalog whose only entries are sub-catalogs that cannot be fetched gives no
+// runner anything to scan. That is a failure, not a record with nothing to
+// scan: it is stored as a failed scan for each runner, on the failure's
+// backoff, and the record is offered again rather than left alone until its TTL
+// ends.
+func TestRun_UnfetchedSubCatalogsAreAFailedScan(t *testing.T) {
+	t.Parallel()
+
+	// A closed server: fetching a sub-catalog from it is refused.
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+
+	catalog, err := json.Marshal(map[string]any{
+		"specVersion": "1.0",
+		"entries": []any{
+			map[string]any{"identifier": "urn:acme:mcp", "type": "application/ai-catalog+json", "url": down.URL + "/mcp.json"},
+			map[string]any{"identifier": "urn:acme:skills", "type": "application/ai-catalog+json", "url": down.URL + "/skills.json"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := structpb.NewStruct(map[string]any{
+		"schema_version": "1.2.0",
+		"modules": []any{map[string]any{
+			"name":     "integration/ai_catalog",
+			"artifact": map[string]any{"data": base64.StdEncoding.EncodeToString(catalog)},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := &runStore{records: map[string]*corev1.Record{"catalog": {Data: data}}, pulls: map[string]int{}}
+	db := &runDB{cids: []string{"catalog"}}
+
+	config := Config{TTL: 7 * 24 * time.Hour, Interval: time.Hour, AllowPrivateEndpoints: true, AllowInsecureTransport: true}
+
+	task, err := NewTask(config, db, store, &fakeReferrerStore{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		if err := task.Run(context.Background()); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	}
+
+	if _, remembered := task.notApplicable["catalog"]; remembered {
+		t.Error("the record is remembered as not applicable")
+	}
+
+	if got := store.pulls["catalog"]; got != 2 {
+		t.Errorf("the record was pulled %d times, want once per pass", got)
+	}
+
+	// Each runner, on each pass, stores a failed scan.
+	if len(db.reports) != 2*len(task.runners) {
+		t.Fatalf("stored %d scan reports, want %d", len(db.reports), 2*len(task.runners))
+	}
+
+	now := time.Now()
+
+	for i, report := range db.reports {
+		if report.GetStatus() != types.ScanStatusFailed ||
+			report.GetFailureReason() != string(scanner.FailureEndpointUnreachable) ||
+			!strings.Contains(report.GetFailureDetail(), "sub-catalog "+down.URL) {
+			t.Errorf("%s report = status %q, reason %q, detail %q, want a failed scan of an unreachable sub-catalog",
+				report.GetScannerType(), report.GetStatus(), report.GetFailureReason(), report.GetFailureDetail())
+		}
+
+		// Retried on the backoff, which starts at the interval, not after the TTL.
+		if next := db.schedules[i].NextAttempt(now, 1); next.Sub(now) != time.Hour {
+			t.Errorf("%s report: next attempt after a first failure in %v, want the 1h interval", report.GetScannerType(), next.Sub(now))
+		}
+	}
+
+	stored := make([]string, 0, len(task.runners))
+	for _, report := range db.reports[:len(task.runners)] {
+		stored = append(stored, report.GetScannerType())
+	}
+
+	if !slices.Equal(stored, []string{"MCP", "SKILL", "A2A"}) {
+		t.Errorf("a pass stored the scans of %v, want one for each runner", stored)
+	}
+
+	// Each sub-catalog is a failed invocation of each runner's scan.
+	if len(db.results) != len(task.runners) {
+		t.Errorf("stored the invocations of %d scanners, want %d", len(db.results), len(task.runners))
+	}
+
+	for scannerType, results := range db.results {
+		targets := make([]string, len(results))
+		for i, result := range results {
+			targets[i] = result.GetTarget()
+
+			if result.GetStatus() != types.ScanStatusFailed {
+				t.Errorf("%s: invocation %s has status %q, want failed", scannerType, result.GetTarget(), result.GetStatus())
+			}
+		}
+
+		want := []string{"/modules/0/artifact/data/entries/0", "/modules/0/artifact/data/entries/1"}
+		if !slices.Equal(targets, want) {
+			t.Errorf("%s invocations = %v, want %v", scannerType, targets, want)
+		}
 	}
 }
