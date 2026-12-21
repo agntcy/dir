@@ -59,7 +59,7 @@ services:
         condition: on-failure
 
   postgres:
-    image: docker.io/bitnami/postgresql:latest@sha256:0d2c08b19e3897190f19a8da20e6546157c08618d17fede12acd89d56485c4de
+    image: docker.io/bitnami/postgresql:latest@sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
