@@ -55,8 +55,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     git clone --quiet --depth 1 --branch "${SKILL_SCANNER_VERSION}" \
     https://github.com/cisco-ai-defense/skill-scanner.git /src \
-    && cd /src/tools/cel_runtime \
-    && xx-go build -trimpath -buildvcs=false \
+    && xx-go build -C /src/tools/cel_runtime -trimpath -buildvcs=false \
     -ldflags="-X main.helperVersion=${SKILL_SCANNER_VERSION}" \
     -o /bin/skill-scanner-cel-go . \
     && xx-verify /bin/skill-scanner-cel-go
