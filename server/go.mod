@@ -17,7 +17,7 @@ require (
 	github.com/agntcy/dir/utils v1.9.2
 	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/casbin/casbin/v2 v2.135.0
-	github.com/cyberphone/json-canonicalization v0.0.0-20241213102144-19d51d7fe467
+	github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2
 	github.com/glebarez/sqlite v1.11.0
 	github.com/google/uuid v1.6.0
 	github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.4

@@ -3,7 +3,7 @@
 # xx is a helper for cross-compilation
 FROM --platform=$BUILDPLATFORM tonistiigi/xx:1.10.0@sha256:40fe21f44bb8cddf1eb1226db190d0a984118f62ee02a91b77d99448d28264a6 AS xx
 
-FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS builder
 
 COPY --link --from=xx / /
 
@@ -42,7 +42,7 @@ RUN xx-verify /bin/reconciler
 # for 2.3.2) that carries fixed stdlib CVEs; skill-scanner honours
 # SKILL_SCANNER_CEL_GO_HELPER for a trusted local build, so the scanner stage
 # swaps the bundled binary for this one.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS cel-helper
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS cel-helper
 
 COPY --link --from=xx / /
 
@@ -55,8 +55,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     git clone --quiet --depth 1 --branch "${SKILL_SCANNER_VERSION}" \
     https://github.com/cisco-ai-defense/skill-scanner.git /src \
-    && cd /src/tools/cel_runtime \
-    && xx-go build -trimpath -buildvcs=false \
+    && xx-go build -C /src/tools/cel_runtime -trimpath -buildvcs=false \
     -ldflags="-X main.helperVersion=${SKILL_SCANNER_VERSION}" \
     -o /bin/skill-scanner-cel-go . \
     && xx-verify /bin/skill-scanner-cel-go
@@ -74,7 +73,7 @@ ENTRYPOINT ["/go/bin/dlv", "--listen=0.0.0.0:2345", "--headless=true", "--accept
 
 # Runtime stage - using Busybox because regsync may need shell/tools
 # and alpine has more vulnerabilities than busybox.
-FROM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
+FROM busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
 
 # Create non-root user matching distroless nonroot
 RUN addgroup -g 55532 -S nonroot && adduser -u 55532 -S nonroot -G nonroot \
@@ -92,7 +91,7 @@ USER 55532:55532
 ENTRYPOINT ["./reconciler"]
 
 # Coverage image - includes tar for kubectl cp to work
-FROM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS coverage
+FROM busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c AS coverage
 
 WORKDIR /
 
