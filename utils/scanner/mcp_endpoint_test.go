@@ -793,3 +793,24 @@ func TestMCPRunner_EndpointScan_UnparsableEndpoint_SkippedNotError(t *testing.T)
 		t.Errorf("SkippedReason should mention unparsable output, got %q", got.SkippedReason)
 	}
 }
+
+func TestMergeByKey_OneRowPerTargetAndScanType(t *testing.T) {
+	t.Parallel()
+
+	const target = "/modules/0/artifact/json/entries/3"
+
+	results := []*ScanResult{
+		{Target: target, ScanType: "remote", Safe: true},
+		{Target: target, ScanType: "prompts", Safe: true},
+		{Target: target, ScanType: "remote", Safe: false},
+	}
+
+	merged := mergeByKey(results)
+	if len(merged) != 2 {
+		t.Fatalf("want one invocation per (target, scan type), got %d", len(merged))
+	}
+
+	if merged[0].ScanType != "remote" || merged[0].Target != target || merged[0].Safe {
+		t.Errorf("the two remote runs merge into one unsafe invocation, got %+v", merged[0])
+	}
+}

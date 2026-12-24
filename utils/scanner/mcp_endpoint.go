@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,24 +27,23 @@ var endpointSubcommands = []string{"remote", "prompts", "resources", "instructio
 // runEndpointScan scans the live MCP endpoints the record declares, merging
 // the findings into one result. The endpoints are the record's own remote
 // connections followed by the remotes of the MCP server cards its AI Catalog
-// entries point to by url. Endpoint and card URLs come from
-// publisher-controlled record data, so each URL is validated before it is
-// fetched or reaches mcp-scanner.
+// entries point to by url. A server.json the MCP module's artifact only links
+// to is fetched first. Endpoint and card URLs come from publisher-controlled
+// record data, so each URL is validated before it is fetched or reaches
+// mcp-scanner.
 //
 // This phase never returns an error: an unreachable endpoint, an auth failure,
 // an unusable card, or a rejected URL is recorded as a skipped invocation with
 // a warning logged, so one bad endpoint never blocks the others or the source
 // scan.
 func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) (*ScanResult, []*ScanResult) {
+	record, results := embedLinkedArtifact(ctx, r.fetch, record, mcpModuleName, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport)
+
 	located := locateEndpoints(record)
 
-	seen := make(map[string]struct{}, len(located))
-	for _, ep := range located {
-		seen[ep.url] = struct{}{}
-	}
-
-	referenced, results := r.resolveCardReferences(ctx, recordCatalogReferences(record, catalogTypeMCPCard), seen)
+	referenced, unusable := r.resolveCardReferences(ctx, recordCatalogReferences(record, catalogTypeMCPServer, catalogTypeMCPCard))
 	located = append(located, referenced...)
+	results = append(results, unusable...)
 
 	if len(located) == 0 && len(results) == 0 {
 		skipped := &ScanResult{
@@ -55,9 +55,29 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 		return skipped, []*ScanResult{skipped}
 	}
 
+	// A URL is scanned once: every copy would send another
+	// len(endpointSubcommands) requests to the same host. Each other entry that
+	// declares it gets that scan as its own invocations, so its verdict is
+	// known too; the record's merged result counts the scan once.
+	scannedURL := make(map[string][]*ScanResult, len(located))
+
+	var shared []*ScanResult
+
 	for _, locatedEndpoint := range located {
 		endpoint := locatedEndpoint.url
 		target := locatedEndpoint.target
+
+		if prior, done := scannedURL[endpoint]; done {
+			for _, p := range prior {
+				c := *p
+				c.Target = target
+				shared = append(shared, &c)
+			}
+
+			continue
+		}
+
+		first := len(results)
 
 		if err := validateEndpointURL(endpoint, r.cfg.AllowPrivateEndpoints, r.cfg.AllowInsecureTransport); err != nil {
 			mcpLogger.Warn("rejected MCP endpoint URL, skipping", "url", logSafe(endpoint), "error", logSafe(err.Error()))
@@ -69,6 +89,7 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 				FailureReason: FailureEndpointURLInvalid,
 			}
 			results = append(results, skipped)
+			scannedURL[endpoint] = results[first:]
 
 			continue
 		}
@@ -78,9 +99,43 @@ func (r *MCPRunner) runEndpointScan(ctx context.Context, record *corev1.Record) 
 			got.Target = target
 			results = append(results, got)
 		}
+
+		scannedURL[endpoint] = results[first:]
 	}
 
-	return merge(results), results
+	// A server.json or card can list several remotes, all under its entry, so
+	// one subcommand yields an invocation per remote under one storage key.
+	results = mergeByKey(results)
+
+	return merge(results), append(results, mergeByKey(shared)...)
+}
+
+// mergeByKey merges the invocations that share a target and scan type, the key
+// a scan_results row is stored under, keeping the first one's position.
+func mergeByKey(results []*ScanResult) []*ScanResult {
+	type key struct{ target, scanType string }
+
+	groups := make(map[key][]*ScanResult, len(results))
+	order := make([]key, 0, len(results))
+
+	for _, result := range results {
+		k := key{result.Target, result.ScanType}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
+		}
+
+		groups[k] = append(groups[k], result)
+	}
+
+	merged := make([]*ScanResult, 0, len(order))
+
+	for _, k := range order {
+		result := merge(groups[k])
+		result.Target, result.ScanType = k.target, k.scanType
+		merged = append(merged, result)
+	}
+
+	return merged
 }
 
 // runEndpointSubcommand invokes a single mcp-scanner live-server subcommand
@@ -452,8 +507,10 @@ type locatedEndpoint struct {
 }
 
 // locateEndpoints decodes the record and returns every remote-capable MCP
-// connection, in record order. A module's own connections come before those of
-// the catalog entries it carries. A repeated URL keeps the first connection.
+// connection, in record order: the remotes of an MCP module's server.json, or
+// a module's own connections, come before those of the catalog entries it
+// carries. A URL repeated under one target is kept once; under several
+// targets it is kept for each, and scanned once.
 func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 	if record == nil {
 		return nil
@@ -470,29 +527,27 @@ func locateEndpoints(record *corev1.Record) []locatedEndpoint {
 
 	var located []locatedEndpoint
 
-	seen := make(map[string]struct{})
+	seen := make(map[locatedEndpoint]struct{})
 
 	add := func(target string, conns []remoteConnection) {
 		for _, conn := range conns {
-			// A URL declared more than once is scanned once. Each copy would
-			// otherwise send another len(endpointSubcommands) requests to the
-			// same host.
-			if _, dup := seen[conn.url]; dup {
+			ep := locatedEndpoint{url: conn.url, target: target}
+			if _, dup := seen[ep]; dup {
 				continue
 			}
 
-			seen[conn.url] = struct{}{}
+			seen[ep] = struct{}{}
 
-			located = append(located, locatedEndpoint{url: conn.url, target: target})
+			located = append(located, ep)
 		}
 	}
 
 	for moduleIndex, mod := range decoded.GetV1().GetModules() {
-		add(fmt.Sprintf("/modules/%d", moduleIndex), remoteConnections(mod.GetData(), "connections"))
+		add(fmt.Sprintf("/modules/%d", moduleIndex), remoteConnections(mcpServer(moduleIndex, mod), "connections", "remotes"))
 
-		for _, entry := range catalogEntries(moduleIndex, mod, catalogTypeMCPCard) {
-			// An MCP server card lists remotes; Directory projects a record
-			// into an entry that keeps the module's connections.
+		for _, entry := range catalogEntries(moduleIndex, mod, catalogTypeMCPServer, catalogTypeMCPCard) {
+			// A server.json or a Server Card lists remotes; Directory projects
+			// a record into an entry that keeps the module's connections.
 			add(entry.target, remoteConnections(entry.data.GetStructValue(), "connections", "remotes"))
 		}
 	}
@@ -508,9 +563,11 @@ func extractEndpoints(record *corev1.Record) []string {
 		return nil
 	}
 
-	urls := make([]string, len(located))
-	for i, ep := range located {
-		urls[i] = ep.url
+	urls := make([]string, 0, len(located))
+	for _, ep := range located {
+		if !slices.Contains(urls, ep.url) {
+			urls = append(urls, ep.url)
+		}
 	}
 
 	return urls

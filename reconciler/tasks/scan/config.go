@@ -60,7 +60,8 @@ type Config struct {
 	// only the source-code scan. Set it where the reconciler must not make
 	// outbound connections to the endpoints named in published records. It
 	// also turns off fetching the MCP server cards, skills, and A2A agent
-	// cards AI Catalog entries point to by url.
+	// cards AI Catalog entries point to by url, and the payloads module
+	// artifacts link to.
 	DisableEndpointScan bool `json:"disable_endpoint_scan,omitempty" mapstructure:"disable_endpoint_scan"`
 
 	// AllowPrivateEndpoints permits MCP endpoints and the card and skill URLs

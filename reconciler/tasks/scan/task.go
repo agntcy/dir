@@ -152,12 +152,32 @@ func (t *Task) Run(ctx context.Context) error {
 }
 
 // scanRecord pulls the record from the store, runs each runner, and persists results.
-// A failure for one runner does not abort the others. It reports whether any
-// runner applied to the record, which is when a result was stored.
+// A failure for one runner does not abort the others. It reports whether a
+// result was stored: when a runner applied to the record, or when sub-catalogs
+// it could not fetch left no runner anything to scan.
 func (t *Task) scanRecord(ctx context.Context, recordCID string) (bool, error) {
 	rec, err := t.store.Pull(ctx, &corev1.RecordRef{Cid: recordCID})
 	if err != nil {
 		return false, fmt.Errorf("pull record: %w", err)
+	}
+
+	// A linked AI Catalog, and the sub-catalogs it links, are fetched once, so
+	// the entry names and every runner read the same documents. One that
+	// cannot be had leaves its entries unscanned. A sub-catalog that cannot be
+	// had is a failed entry of each runner's scan, so it shows, and the scan
+	// is partial, or failed when nothing else was scanned.
+	var subCatalogs []*scanner.ScanResult
+
+	if !t.config.DisableEndpointScan {
+		embedded, err := scanner.EmbedLinkedCatalog(ctx, rec, t.config.AllowPrivateEndpoints, t.config.AllowInsecureTransport)
+		if err != nil {
+			logger.Warn("Linked AI Catalog not fetched", "cid", recordCID, "error", oneLine(err.Error()))
+		}
+
+		rec, subCatalogs = scanner.EmbedSubCatalogs(ctx, embedded, t.config.AllowPrivateEndpoints, t.config.AllowInsecureTransport)
+		for _, s := range subCatalogs {
+			logger.Warn("Sub-catalog not fetched", "cid", recordCID, "target", s.Target, "reason", s.FailureReason, "detail", oneLine(s.SkippedReason))
+		}
 	}
 
 	var (
@@ -212,6 +232,15 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) (bool, error) {
 			logger.Warn("Scan coverage reduced", "runner", r.Name(), "cid", recordCID, "notice", notice)
 		}
 
+		if len(subCatalogs) > 0 {
+			invocations = append(invocations, subCatalogs...)
+			result.Partial = true
+
+			if result.SkippedReason == "" {
+				result.SkippedReason, result.FailureReason = subCatalogs[0].SkippedReason, subCatalogs[0].FailureReason
+			}
+		}
+
 		report := buildScanReport(r.Name(), result, invocations, entryNames)
 
 		// Push as OCI referrer - failure is logged but does not block the gate.
@@ -224,7 +253,34 @@ func (t *Task) scanRecord(ctx context.Context, recordCID string) (bool, error) {
 		t.recordOutcome(recordCID, r.Name(), result, invocations, report)
 	}
 
+	// No runner had anything to scan, but what the sub-catalogs list could
+	// not be seen, so the record is not one with nothing to scan.
+	if !applied && len(subCatalogs) > 0 {
+		t.recordSubCatalogFailure(recordCID, subCatalogs)
+
+		applied = true
+	}
+
 	return applied, anyErr
+}
+
+// recordSubCatalogFailure stores the sub-catalogs that could not be fetched as
+// each runner's failed scan, for a record that left no runner anything else to
+// scan. Without a row, the record would be remembered as not applicable until
+// its TTL ends; with one, it is retried on the failure's backoff.
+func (t *Task) recordSubCatalogFailure(recordCID string, subCatalogs []*scanner.ScanResult) {
+	result := &scanner.ScanResult{
+		Skipped:       true,
+		SkippedReason: subCatalogs[0].SkippedReason,
+		FailureReason: subCatalogs[0].FailureReason,
+	}
+
+	for _, r := range t.runners {
+		logger.Warn("Runner could not scan record", "runner", r.Name(), "cid", recordCID,
+			"reason", result.FailureReason, "detail", oneLine(result.SkippedReason))
+
+		t.recordOutcome(recordCID, r.Name(), result, subCatalogs, nil)
+	}
 }
 
 // recordOutcome upserts the scan_reports row for one runner. A write failure is
@@ -428,13 +484,46 @@ func (t *Task) pruneScanReferrers(ctx context.Context, recordCID string, scanner
 // target to the catalog entry it scanned. Entries are named by identifier and
 // version; a target with no name is left off the report.
 func buildScanReport(runnerName string, result *scanner.ScanResult, invocations []*scanner.ScanResult, entryNames map[string]scanner.CatalogEntryName) *scanv1.ScanReport {
+	// A finding from one catalog entry's scan names that entry as its location,
+	// so a client can show it on the entry. A finding several entries report is
+	// listed once for each of them.
+	locations := make(map[scanner.Finding][]string)
+
+	for _, invocation := range invocations {
+		if invocation == nil {
+			continue
+		}
+
+		if name := entryNames[invocation.Target]; name.Identifier != "" {
+			for _, f := range invocation.Findings {
+				if !slices.Contains(locations[f], name.Identifier) {
+					locations[f] = append(locations[f], name.Identifier)
+				}
+			}
+		}
+	}
+
 	var findings []*scanv1.Finding
 
+	listed := make(map[scanner.Finding]bool)
+
 	for _, f := range result.Findings {
-		findings = append(findings, &scanv1.Finding{
-			Severity: toProtoSeverity(f.Severity),
-			Message:  f.Message,
-		})
+		where := locations[f]
+		if len(where) == 0 {
+			where = []string{""}
+		} else if listed[f] {
+			continue
+		}
+
+		listed[f] = true
+
+		for _, location := range where {
+			findings = append(findings, &scanv1.Finding{
+				Severity: toProtoSeverity(f.Severity),
+				Message:  f.Message,
+				Location: location,
+			})
+		}
 	}
 
 	maxSev := scanv1.Severity_SEVERITY_NONE
@@ -463,6 +552,7 @@ type entryRollup struct {
 	safe         bool
 	maxSeverity  string
 	findingCount int
+	digest       string
 }
 
 // entryName is the catalog identity several invocations can share.
@@ -472,9 +562,10 @@ type entryName struct {
 }
 
 // entryScans rolls invocations up by catalog entry. A target that is the
-// record, a module, or an entry with no identifier is omitted. The slice is
-// ordered by identifier, then version, so two scans of the same invocations
-// produce the same report.
+// record, a module, or an entry with no identifier is omitted. An entry of a
+// sub-catalog also counts toward the sub-catalog's entry, so that entry has
+// the verdict on what it lists. The slice is ordered by identifier, then
+// version, so two scans of the same invocations produce the same report.
 func entryScans(invocations []*scanner.ScanResult, names map[string]scanner.CatalogEntryName) []*scanv1.EntryScan {
 	byName := make(map[entryName]*entryRollup)
 
@@ -488,27 +579,10 @@ func entryScans(invocations []*scanner.ScanResult, names map[string]scanner.Cata
 			continue
 		}
 
-		key := entryName{identifier: name.Identifier, version: name.Version}
-
-		roll, ok := byName[key]
-		if !ok {
-			roll = &entryRollup{safe: true, maxSeverity: scanv1.ScanSeverityNone}
-			byName[key] = roll
-		}
-
-		// A skipped invocation did not run. Its findings are not a verdict.
-		if invocation.InvocationStatus() != types.ScanStatusCompleted {
-			roll.failed++
-
-			continue
-		}
-
-		roll.completed++
-		roll.findingCount += len(invocation.Findings)
-		roll.safe = roll.safe && invocation.Safe
-
-		if scanv1.ScanSeverityIndex(invocation.HighestSeverity()) > scanv1.ScanSeverityIndex(roll.maxSeverity) {
-			roll.maxSeverity = invocation.HighestSeverity()
+		for _, n := range []*scanner.CatalogEntryName{&name, name.SubCatalog} {
+			if n != nil {
+				rollUp(byName, *n, invocation)
+			}
 		}
 	}
 
@@ -533,10 +607,37 @@ func entryScans(invocations []*scanner.ScanResult, names map[string]scanner.Cata
 			MaxSeverity:  severityFromName(roll.maxSeverity),
 			Status:       entryStatus(roll.completed, roll.failed),
 			FindingCount: fitInt32(roll.findingCount),
+			Digest:       roll.digest,
 		})
 	}
 
 	return entries
+}
+
+// rollUp counts invocation toward the entry name.
+func rollUp(byName map[entryName]*entryRollup, name scanner.CatalogEntryName, invocation *scanner.ScanResult) {
+	key := entryName{identifier: name.Identifier, version: name.Version}
+
+	roll, ok := byName[key]
+	if !ok {
+		roll = &entryRollup{safe: true, maxSeverity: scanv1.ScanSeverityNone, digest: name.Digest}
+		byName[key] = roll
+	}
+
+	// A skipped invocation did not run. Its findings are not a verdict.
+	if invocation.InvocationStatus() != types.ScanStatusCompleted {
+		roll.failed++
+
+		return
+	}
+
+	roll.completed++
+	roll.findingCount += len(invocation.Findings)
+	roll.safe = roll.safe && invocation.Safe
+
+	if scanv1.ScanSeverityIndex(invocation.HighestSeverity()) > scanv1.ScanSeverityIndex(roll.maxSeverity) {
+		roll.maxSeverity = invocation.HighestSeverity()
+	}
 }
 
 func entryStatus(completed, failed int) scanv1.ScanStatus {

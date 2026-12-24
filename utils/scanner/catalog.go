@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"mime"
 	"slices"
+	"strings"
 
 	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
@@ -19,9 +20,11 @@ const (
 
 	catalogTypeA2ACard   = "application/a2a-agent-card+json"
 	catalogTypeMCPCard   = "application/mcp-server-card+json"
+	catalogTypeMCPServer = "application/mcp-server+json"
 	catalogTypeSkillMD   = "application/agent-skills+md"
 	catalogTypeSkillGzip = "application/agent-skills+gzip"
 	catalogTypeAISkill   = "application/ai-skill"
+	catalogTypeCatalog   = "application/ai-catalog+json"
 	// catalogTypeSkillMarkdown is a SKILL.md published as markdown with the
 	// agent skills profile.
 	catalogTypeSkillMarkdown = `text/markdown; profile="urn:air:agent-skills"`
@@ -87,9 +90,9 @@ func recordModules(record *corev1.Record) []*typesv1.Module {
 }
 
 // catalogEntries returns the inline entries of mod whose type is one of
-// entryTypes, when mod is an AI Catalog module. An entry that references its
-// artifact by url is left to catalogReferences. Nested catalogs are not
-// descended into.
+// entryTypes, when mod is an AI Catalog module, including those of a
+// sub-catalog the catalog embeds (see walkCatalog). An entry that references
+// its artifact by url is left to catalogReferences.
 //
 // The target is "/modules/N/artifact/json/entries/I" for an embedded document.
 // For a document carried as raw bytes it is "/modules/N/artifact/data/entries/I",
@@ -140,19 +143,66 @@ func forEachCatalogEntry(moduleIndex int, mod *typesv1.Module, entryTypes []stri
 		return
 	}
 
-	document, base := catalogDocument(moduleIndex, mod.GetArtifact())
+	document, base := artifactDocument(moduleIndex, mod.GetArtifact())
 	if document == nil {
 		return
 	}
 
-	for entryIndex, value := range document.GetFields()["entries"].GetListValue().GetValues() {
+	walkCatalog(document, base, func(target string, entry *structpb.Struct) {
+		if slices.Contains(entryTypes, canonicalEntryType(entry.GetFields()["type"].GetStringValue())) {
+			fn(target, entry)
+		}
+	})
+}
+
+// maxCatalogEntries bounds how many entries of a catalog, and of each of its
+// sub-catalogs, a scan reads: the first ones, in the document's order. The
+// others are not scanned.
+const maxCatalogEntries = 20
+
+// walkCatalog calls fn with the target and body of each entry of the catalog
+// document at base, and of each entry of a sub-catalog that one of them embeds
+// as its data, at "<base>/entries/I/data/entries/J". Only one level is walked:
+// a scan reads a catalog and its sub-catalogs, as EmbedSubCatalogs fetches them,
+// and of each the first maxCatalogEntries entries.
+func walkCatalog(document *structpb.Struct, base string, fn func(target string, entry *structpb.Struct)) {
+	for i, value := range document.GetFields()["entries"].GetListValue().GetValues() {
+		if i == maxCatalogEntries {
+			return
+		}
+
 		entry := value.GetStructValue()
-		if !slices.Contains(entryTypes, canonicalEntryType(entry.GetFields()["type"].GetStringValue())) {
+		if entry == nil {
 			continue
 		}
 
-		fn(fmt.Sprintf("%s/entries/%d", base, entryIndex), entry)
+		target := fmt.Sprintf("%s/entries/%d", base, i)
+		fn(target, entry)
+
+		if canonicalEntryType(entry.GetFields()["type"].GetStringValue()) != catalogTypeCatalog {
+			continue
+		}
+
+		for j, nested := range entry.GetFields()["data"].GetStructValue().GetFields()["entries"].GetListValue().GetValues() {
+			if j == maxCatalogEntries {
+				break
+			}
+
+			if sub := nested.GetStructValue(); sub != nil {
+				fn(fmt.Sprintf("%s/data/entries/%d", target, j), sub)
+			}
+		}
 	}
+}
+
+// subCatalogOf returns the target of the sub-catalog entry a target lies in,
+// when it is the target of a sub-catalog's entry.
+func subCatalogOf(target string) (string, bool) {
+	if i := strings.LastIndex(target, "/data/entries/"); i > 0 {
+		return target[:i], true
+	}
+
+	return "", false
 }
 
 // canonicalEntryType returns the media type an entry's type is matched by:
@@ -189,16 +239,20 @@ func inlineData(entry *structpb.Struct) *structpb.Value {
 
 // CatalogEntryName is the identity of one AI Catalog entry. Identifier is
 // unique within a catalog on its own when Version is empty, and together with
-// Version when the entry sets one.
+// Version when the entry sets one. Digest is the digest the entry pins, if any.
 type CatalogEntryName struct {
 	Identifier string
 	Version    string
+	Digest     string
+	// SubCatalog is the sub-catalog entry this entry lies in, if any.
+	SubCatalog *CatalogEntryName
 }
 
-// CatalogEntryNames maps each AI Catalog entry's JSON pointer to its name.
-// Scanners record that pointer as a ScanResult target. An entry with no
-// identifier is omitted, and nested catalogs are not walked: a nested entry
-// is data of its parent, not an entry of this record's catalog.
+// CatalogEntryNames maps each AI Catalog entry's JSON pointer to its name,
+// with the entries of the sub-catalogs it embeds (see walkCatalog). Scanners
+// record that pointer as a ScanResult target. An entry with no identifier is
+// omitted. SubCatalog names the sub-catalog entry a sub-catalog's entry lies
+// in, so its verdict rolls up into that entry's.
 func CatalogEntryNames(record *corev1.Record) map[string]CatalogEntryName {
 	names := make(map[string]CatalogEntryName)
 
@@ -207,39 +261,42 @@ func CatalogEntryNames(record *corev1.Record) map[string]CatalogEntryName {
 			continue
 		}
 
-		document, base := catalogDocument(moduleIndex, mod.GetArtifact())
+		document, base := artifactDocument(moduleIndex, mod.GetArtifact())
 		if document == nil {
 			continue
 		}
 
-		for entryIndex, value := range document.GetFields()["entries"].GetListValue().GetValues() {
-			entry := value.GetStructValue()
-			if entry == nil {
-				continue
+		walkCatalog(document, base, func(target string, entry *structpb.Struct) {
+			if identifier := entry.GetFields()["identifier"].GetStringValue(); identifier != "" {
+				names[target] = CatalogEntryName{
+					Identifier: identifier,
+					Version:    entry.GetFields()["version"].GetStringValue(),
+					Digest:     entry.GetFields()["digest"].GetStringValue(),
+				}
 			}
-
-			identifier := entry.GetFields()["identifier"].GetStringValue()
-			if identifier == "" {
-				continue
-			}
-
-			names[fmt.Sprintf("%s/entries/%d", base, entryIndex)] = CatalogEntryName{
-				Identifier: identifier,
-				Version:    entry.GetFields()["version"].GetStringValue(),
-			}
-		}
+		})
 	}
 
 	if len(names) == 0 {
 		return nil
 	}
 
+	for target, name := range names {
+		if parent, ok := subCatalogOf(target); ok {
+			if sub, ok := names[parent]; ok {
+				name.SubCatalog = &sub
+				names[target] = name
+			}
+		}
+	}
+
 	return names
 }
 
-// catalogDocument returns the AI Catalog document an artifact carries and the
-// target it lives at. A descriptor with only urls has no document to read.
-func catalogDocument(moduleIndex int, artifact *typesv1.Descriptor) (*structpb.Struct, string) {
+// artifactDocument returns the JSON document an artifact embeds, such as an AI
+// Catalog, and the target it lives at. A descriptor with only urls has no
+// document to read.
+func artifactDocument(moduleIndex int, artifact *typesv1.Descriptor) (*structpb.Struct, string) {
 	base := fmt.Sprintf("/modules/%d/artifact", moduleIndex)
 
 	if document := artifact.GetJson(); document != nil {
@@ -253,7 +310,7 @@ func catalogDocument(moduleIndex int, artifact *typesv1.Descriptor) (*structpb.S
 
 	document := &structpb.Struct{}
 	if err := document.UnmarshalJSON(raw); err != nil {
-		catalogLogger.Warn("AI Catalog artifact data is not a JSON object, skipping", "module", moduleIndex, "error", err)
+		catalogLogger.Warn("artifact data is not a JSON object, skipping", "module", moduleIndex, "error", err)
 
 		return nil, ""
 	}
