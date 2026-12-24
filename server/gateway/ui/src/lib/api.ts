@@ -226,3 +226,17 @@ export async function fetchAICardsPage(
 		totalCount: data.totalCount ?? 0,
 	};
 }
+
+/** One entry as GET /v1/agents/{id} gives it: a nested catalog embedded, and each scanner's findings and per-entry verdicts. */
+export async function fetchAgent(identifier: string, signal?: AbortSignal): Promise<CatalogEntry> {
+	const resp = await fetch(`/v1/agents/${encodeURI(identifier)}`, { signal });
+	if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
+	return await resp.json();
+}
+
+/** The document an entry links at its url, as text. */
+export async function fetchEntryDocument(url: string, signal?: AbortSignal): Promise<string> {
+	const resp = await fetch(url, { signal });
+	if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${resp.statusText}`);
+	return await resp.text();
+}

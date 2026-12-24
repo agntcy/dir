@@ -26,6 +26,7 @@ const (
 	AIFinderService_ListAgents_FullMethodName          = "/agntcy.dir.catalog.v1.AIFinderService/ListAgents"
 	AIFinderService_GetAgent_FullMethodName            = "/agntcy.dir.catalog.v1.AIFinderService/GetAgent"
 	AIFinderService_ExportAgent_FullMethodName         = "/agntcy.dir.catalog.v1.AIFinderService/ExportAgent"
+	AIFinderService_GetAgentSignature_FullMethodName   = "/agntcy.dir.catalog.v1.AIFinderService/GetAgentSignature"
 	AIFinderService_GetWellKnownCatalog_FullMethodName = "/agntcy.dir.catalog.v1.AIFinderService/GetWellKnownCatalog"
 	AIFinderService_GetCatalog_FullMethodName          = "/agntcy.dir.catalog.v1.AIFinderService/GetCatalog"
 	AIFinderService_ListTags_FullMethodName            = "/agntcy.dir.catalog.v1.AIFinderService/ListTags"
@@ -52,6 +53,10 @@ type AIFinderServiceClient interface {
 	// directly into the response body via google.api.HttpBody with an appropriate
 	// Content-Type.
 	ExportAgent(ctx context.Context, in *ExportAgentRequest, opts ...grpc.CallOption) (*httpbody.HttpBody, error)
+	// GetAgentSignature returns one signature over an agent record that this
+	// Directory verified, by its digest: the bytes a record-signature
+	// attestation of the record's Trust Manifests points at.
+	GetAgentSignature(ctx context.Context, in *GetAgentSignatureRequest, opts ...grpc.CallOption) (*httpbody.HttpBody, error)
 	// GetWellKnownCatalog returns the AI Catalog well-known document at the
 	// RFC 8615 URI. The well-known URI serves an ordinary AICatalog.
 	GetWellKnownCatalog(ctx context.Context, in *GetWellKnownCatalogRequest, opts ...grpc.CallOption) (*GetWellKnownCatalogResponse, error)
@@ -116,6 +121,16 @@ func (c *aIFinderServiceClient) ExportAgent(ctx context.Context, in *ExportAgent
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(httpbody.HttpBody)
 	err := c.cc.Invoke(ctx, AIFinderService_ExportAgent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *aIFinderServiceClient) GetAgentSignature(ctx context.Context, in *GetAgentSignatureRequest, opts ...grpc.CallOption) (*httpbody.HttpBody, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(httpbody.HttpBody)
+	err := c.cc.Invoke(ctx, AIFinderService_GetAgentSignature_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +206,10 @@ type AIFinderServiceServer interface {
 	// directly into the response body via google.api.HttpBody with an appropriate
 	// Content-Type.
 	ExportAgent(context.Context, *ExportAgentRequest) (*httpbody.HttpBody, error)
+	// GetAgentSignature returns one signature over an agent record that this
+	// Directory verified, by its digest: the bytes a record-signature
+	// attestation of the record's Trust Manifests points at.
+	GetAgentSignature(context.Context, *GetAgentSignatureRequest) (*httpbody.HttpBody, error)
 	// GetWellKnownCatalog returns the AI Catalog well-known document at the
 	// RFC 8615 URI. The well-known URI serves an ordinary AICatalog.
 	GetWellKnownCatalog(context.Context, *GetWellKnownCatalogRequest) (*GetWellKnownCatalogResponse, error)
@@ -238,6 +257,9 @@ func (UnimplementedAIFinderServiceServer) GetAgent(context.Context, *GetAgentReq
 }
 func (UnimplementedAIFinderServiceServer) ExportAgent(context.Context, *ExportAgentRequest) (*httpbody.HttpBody, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ExportAgent not implemented")
+}
+func (UnimplementedAIFinderServiceServer) GetAgentSignature(context.Context, *GetAgentSignatureRequest) (*httpbody.HttpBody, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetAgentSignature not implemented")
 }
 func (UnimplementedAIFinderServiceServer) GetWellKnownCatalog(context.Context, *GetWellKnownCatalogRequest) (*GetWellKnownCatalogResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetWellKnownCatalog not implemented")
@@ -324,6 +346,24 @@ func _AIFinderService_ExportAgent_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AIFinderServiceServer).ExportAgent(ctx, req.(*ExportAgentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AIFinderService_GetAgentSignature_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAgentSignatureRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AIFinderServiceServer).GetAgentSignature(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AIFinderService_GetAgentSignature_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AIFinderServiceServer).GetAgentSignature(ctx, req.(*GetAgentSignatureRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -436,6 +476,10 @@ var AIFinderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ExportAgent",
 			Handler:    _AIFinderService_ExportAgent_Handler,
+		},
+		{
+			MethodName: "GetAgentSignature",
+			Handler:    _AIFinderService_GetAgentSignature_Handler,
 		},
 		{
 			MethodName: "GetWellKnownCatalog",

@@ -302,7 +302,7 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 				g.Expect(manifest.GetAttestations()).To(gomega.HaveLen(1))
 				attestation := manifest.GetAttestations()[0]
 				g.Expect(attestation.GetType()).To(gomega.Equal("record-signature"))
-				g.Expect(attestation.GetUri()).To(gomega.HavePrefix("data:"))
+				g.Expect(attestation.GetUri()).To(gomega.HaveSuffix("/v1/agents/" + recordCID + "/signatures/" + attestation.GetDigest()))
 				g.Expect(attestation.GetDigest()).To(gomega.MatchRegexp(`^sha256:[0-9a-f]{64}$`))
 				g.Expect(attestation.GetSize()).To(gomega.BeNumerically(">", 0))
 				g.Expect(attestation.GetDescription()).NotTo(gomega.BeEmpty())

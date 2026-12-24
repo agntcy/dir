@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"sync"
 	"testing"
 
@@ -743,85 +742,24 @@ func TestGetCatalog_PagingExtension(t *testing.T) {
 	assertAICatalogWire(t, catalog)
 }
 
-// A request that names no page gets every matching entry. When they don't fit
-// one page, the catalog lists its pages as nested catalogs, and following
-// them reaches each entry once.
-func TestGetCatalog_IndexOfPages(t *testing.T) {
+// A request that names no page gets the default page, and the next page's
+// token, as a request for page_size 20 does.
+func TestGetCatalog_DefaultPage(t *testing.T) {
 	entries := make([]*catalogv1.CatalogEntry, 250)
 	for i := range entries {
 		entries[i] = entry(fmt.Sprintf("e%03d", i))
 	}
 
-	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{entries: entries}, servesEverything(), config.HTTPGatewayConfig{
-		PublicURL: "https://ai-catalog.example/",
-	}, nil)
+	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{entries: entries}, servesEverything(), config.HTTPGatewayConfig{}, nil)
 
 	resp, err := ctrl.GetCatalog(context.Background(), &catalogv1.GetCatalogRequest{Filter: "type=application/a2a-agent-card+json"})
 	require.NoError(t, err)
 
-	index := resp.GetCatalog()
-	require.Len(t, index.GetEntries(), 3)
-	assert.Equal(t, []string{"Entries 1-100 of 250", "Entries 101-200 of 250", "Entries 201-250 of 250"},
-		[]string{index.GetEntries()[0].GetDisplayName(), index.GetEntries()[1].GetDisplayName(), index.GetEntries()[2].GetDisplayName()})
-	assertAICatalogWire(t, index)
-
-	seen := map[string]int{}
-
-	for _, page := range index.GetEntries() {
-		assert.Equal(t, catalogv1.CatalogMediaType, page.GetType())
-		assert.Equal(t, page.GetUrl(), page.GetIdentifier())
-
-		pageURL, err := url.Parse(page.GetUrl())
-		require.NoError(t, err)
-		assert.Equal(t, "https://ai-catalog.example/v1/catalog", pageURL.Scheme+"://"+pageURL.Host+pageURL.Path)
-		assert.Equal(t, "type=application/a2a-agent-card+json", pageURL.Query().Get("filter"))
-
-		pageSize, err := strconv.ParseUint(pageURL.Query().Get("page_size"), 10, 32)
-		require.NoError(t, err)
-
-		resp, err := ctrl.GetCatalog(context.Background(), &catalogv1.GetCatalogRequest{
-			Filter:    pageURL.Query().Get("filter"),
-			PageSize:  uint32(pageSize),
-			PageToken: pageURL.Query().Get("page_token"),
-		})
-		require.NoError(t, err)
-
-		for _, e := range resp.GetCatalog().GetEntries() {
-			seen[e.GetIdentifier()]++
-		}
-	}
-
-	assert.Len(t, seen, 250)
-
-	for id, n := range seen {
-		assert.Equal(t, 1, n, id)
-	}
-}
-
-// The index's page URLs keep the request's order, so its pages split the same
-// sequence of entries.
-func TestGetCatalog_IndexPagesKeepTheOrder(t *testing.T) {
-	entries := make([]*catalogv1.CatalogEntry, 150)
-	for i := range entries {
-		entries[i] = entry(fmt.Sprintf("e%03d", i))
-	}
-
-	ctrl := NewAIFinderController("hostId", &fakeCatalogDB{entries: entries}, servesEverything(), config.HTTPGatewayConfig{
-		PublicURL: "https://ai-catalog.example",
-	}, nil)
-
-	resp, err := ctrl.GetCatalog(context.Background(), &catalogv1.GetCatalogRequest{
-		Filter:  "type=application/a2a-agent-card+json",
-		OrderBy: "name DESC",
-	})
-	require.NoError(t, err)
-	require.Len(t, resp.GetCatalog().GetEntries(), 2)
-
-	for _, page := range resp.GetCatalog().GetEntries() {
-		pageURL, err := url.Parse(page.GetUrl())
-		require.NoError(t, err)
-		assert.Equal(t, "name DESC", pageURL.Query().Get("order_by"))
-	}
+	catalog := resp.GetCatalog()
+	require.Len(t, catalog.GetEntries(), int(agentListDefaultPageSize))
+	assert.Equal(t, "e000", catalog.GetEntries()[0].GetIdentifier())
+	assert.Equal(t, "20", catalog.GetExtensions()[catalogv1.CatalogPagingExtensionKey].GetStructValue().AsMap()["nextPageToken"])
+	assertAICatalogWire(t, catalog)
 }
 
 // fakeStoreAPI implements types.StoreAPI for testing.

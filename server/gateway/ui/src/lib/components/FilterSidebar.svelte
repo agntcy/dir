@@ -149,7 +149,8 @@
                 { value: 'application/agent-skills+md', label: 'Markdown' },
                 { value: 'application/agent-skills+gzip', label: 'Bundle' }
             ]
-        }
+        },
+		{ value: 'application/ai-catalog+json', label: 'AI Catalog' }
 	];
 </script>
 

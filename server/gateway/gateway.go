@@ -146,7 +146,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		return nil, fmt.Errorf("failed to load embedded static files: %w", err)
 	}
 
-	handler := withStaticFallback(mux, staticContent, opts.UIConfig)
+	handler := withEntryIdentifiers(withStaticFallback(mux, staticContent, opts.UIConfig))
 
 	httpServer := &http.Server{
 		Addr:              opts.HTTPAddress,
@@ -334,4 +334,22 @@ func tryServeStatic(w http.ResponseWriter, r *http.Request, static fs.FS, path, 
 	}
 
 	return false
+}
+
+// withEntryIdentifiers lets GET /v1/agents/{cid} take the identifier of a
+// Directory entry, urn:air:<publisher>:org.agntcy/ref/<cid>[:<kind>], in place
+// of the CID. The identifier holds slashes, which no path parameter can, so it
+// is resolved here.
+func withEntryIdentifiers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutPrefix(r.URL.Path, "/v1/agents/")
+		// The identifier's only slashes are those of org.agntcy/ref/: a path
+		// with more goes on past it, as .../export does, and is left alone.
+		if cid, isEntry := catalogv1.CIDFromIdentifier(id); ok && isEntry && r.Method == http.MethodGet && strings.Count(id, "/") == 2 {
+			r = r.Clone(r.Context())
+			r.URL.Path, r.URL.RawPath = "/v1/agents/"+cid, ""
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
