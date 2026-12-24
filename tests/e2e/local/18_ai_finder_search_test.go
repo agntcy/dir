@@ -140,8 +140,8 @@ var _ = ginkgo.Describe("AI Finder SearchAgents HTTP API", func() {
 			// a bare CID. Asserting it here pins the hydration step: a handler
 			// returning raw CIDs would still satisfy the assertions above.
 			for _, entry := range resp.Results {
-				gomega.Expect(entry.Identifier).To(gomega.ContainSubstring(":cid:"),
-					"entry identifier should be a urn:air:<host>:cid:<cid> URN")
+				gomega.Expect(entry.Identifier).To(gomega.ContainSubstring(":org.agntcy/ref/"),
+					"entry identifier should be a urn:air:<publisher>:org.agntcy/ref/<cid>[:<kind>] URN")
 				gomega.Expect(entry.DisplayName).NotTo(gomega.BeEmpty())
 			}
 		})

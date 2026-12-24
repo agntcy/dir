@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
+	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
@@ -62,11 +62,12 @@ func (r searchResponse) cids() []string {
 	return out
 }
 
-// entryCID recovers the record CID from a catalog entry identifier URN
-// ("urn:air:<host>:cid:<cid>"), returning the input unchanged when it is not a URN.
+// entryCID recovers the record CID from a catalog entry identifier
+// (catalogv1.CIDFromIdentifier), returning the input unchanged when it is not
+// a Directory's.
 func entryCID(identifier string) string {
-	if _, after, ok := strings.Cut(identifier, ":cid:"); ok {
-		return after
+	if cid, ok := catalogv1.CIDFromIdentifier(identifier); ok {
+		return cid
 	}
 
 	return identifier

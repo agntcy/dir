@@ -10,8 +10,8 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,7 +71,7 @@ func TestRecordToCatalog(t *testing.T) {
 				},
 			}),
 			expect: []byte(`{
-				"identifier": "urn:air:org.agntcy:cid:baeareihpexgaj4vr5tcukj7uxnn5yrxv4kqt2tqcdn2atkqfg3tq5pahw4",
+				"identifier": "urn:air:localhost:org.agntcy/ref/baeareihpexgaj4vr5tcukj7uxnn5yrxv4kqt2tqcdn2atkqfg3tq5pahw4:mcp",
 				"displayName": "Test Record 1",
 				"version": "1.0.0",
 				"description": "A test record with a single module.",
@@ -138,19 +138,20 @@ func TestRecordToCatalog(t *testing.T) {
 				},
 			}),
 			expect: []byte(`{
-				"identifier": "urn:air:org.agntcy:cid:baeareifgarfb5mezccohu3h7ubfsdkn37edsmqvfv2q37k4qs6nzwqk4ve",
+				"identifier": "urn:air:localhost:org.agntcy/ref/baeareifgarfb5mezccohu3h7ubfsdkn37edsmqvfv2q37k4qs6nzwqk4ve",
 				"displayName": "Test Record 2",
 				"version": "2.0.0",
 				"description": "A test record with multiple modules.",
 				"updatedAt": "2024-02-01T00:00:00Z",
 				"type": "application/ai-catalog+json",
-				"digest": "sha256:0ee2351d37347c969ed2c6c99c61e07cc9d9c059cf7e609267cd4b3508974d62",
+				"digest": "sha256:6961f9a4fa9c37bb48d81607ba6a92503b31d782fa6080718c7e108e2d579773",
 				"data": {
 					"specVersion": "1.0",
 					"entries": [
 						{
-							"identifier": "urn:air:org.agntcy:cid:baeareifgarfb5mezccohu3h7ubfsdkn37edsmqvfv2q37k4qs6nzwqk4ve:a2a-0",
+							"identifier": "urn:air:localhost:org.agntcy/ref/baeareifgarfb5mezccohu3h7ubfsdkn37edsmqvfv2q37k4qs6nzwqk4ve:a2a",
 								"displayName": "Test Record 2 - A2A",
+							"version": "2.0.0",
 							"type": "application/a2a-agent-card+json",
 							"data": {
 								"key2": "value2"
@@ -158,8 +159,9 @@ func TestRecordToCatalog(t *testing.T) {
 							"digest": "sha256:eaca204d3418bebc72ecd59550c6cc7423f901a91cdd88a6e2a1197b293491a8"
 						},
 						{
-							"identifier": "urn:air:org.agntcy:cid:baeareifgarfb5mezccohu3h7ubfsdkn37edsmqvfv2q37k4qs6nzwqk4ve:mcp-0",
+							"identifier": "urn:air:localhost:org.agntcy/ref/baeareifgarfb5mezccohu3h7ubfsdkn37edsmqvfv2q37k4qs6nzwqk4ve:mcp",
 								"displayName": "Test Record 2 - MCP",
+							"version": "2.0.0",
 							"type": "application/mcp-server-card+json",
 							"data": {
 								"key1": "value1"
@@ -324,104 +326,96 @@ func TestRecordToCatalog_MCPModuleShapes(t *testing.T) {
 	}
 }
 
-func TestRecordToCatalog_AICatalogModule(t *testing.T) {
+// A module's artifact is its entry: a url, under the artifact's media type
+// and digest. Embedded, the url is the record's export in the module's format
+// under the public URL, which serves the stored bytes; only linked, the
+// artifact's own url. The identifier's publisher is the public URL's host.
+func TestRecordToCatalog_ArtifactIsTheEntry(t *testing.T) {
 	t.Parallel()
 
-	document := map[string]any{
-		"specVersion": "1.0",
-		"entries":     []any{},
-	}
-	payload, err := structpb.NewStruct(document)
-	require.NoError(t, err)
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	remotes := []any{map[string]any{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}}
 
-	raw, err := json.Marshal(document)
-	require.NoError(t, err)
-
-	catalogURL := "https://example.com/.well-known/ai-catalog.json"
-
-	for _, tc := range []struct {
-		name     string
+	for name, tc := range map[string]struct {
+		module   string
+		data     map[string]any
 		artifact *oasftypesv1.Descriptor
-		wantErr  bool
+		wantType string
+		wantKind string
+		wantURL  string // the export format, or the linked url
 	}{
-		{
-			name: "embedded json",
-			artifact: &oasftypesv1.Descriptor{
-				MediaType: CatalogMediaType,
-				Json:      payload,
-			},
+		"embedded A2A card": {
+			module:   A2AModuleName,
+			data:     map[string]any{"card_schema_version": "v1.0.0", "url": "https://agents.example.com/a2a"},
+			artifact: &oasftypesv1.Descriptor{MediaType: ProtocolA2ACardJsonMediaType, Digest: digest, Data: []byte(`{"name":"Supplier"}`)},
+			wantType: ProtocolA2ACardJsonMediaType, wantKind: "a2a", wantURL: "format=a2a",
 		},
-		{
-			name: "embedded bytes",
-			artifact: &oasftypesv1.Descriptor{
-				MediaType: CatalogMediaType,
-				Data:      raw,
-			},
+		"embedded MCP server.json": {
+			module:   MCPModuleName,
+			data:     map[string]any{"name": "io.example/server", "connections": remotes},
+			artifact: &oasftypesv1.Descriptor{MediaType: ProtocolMCPServerJsonMediaType, Digest: digest, Data: []byte(`{"name":"io.example/server"}`)},
+			wantType: ProtocolMCPServerJsonMediaType, wantKind: "mcp", wantURL: "format=mcp",
 		},
-		{
-			name: "embedded json preferred over url",
-			artifact: &oasftypesv1.Descriptor{
-				MediaType: CatalogMediaType,
-				Json:      payload,
-				Urls:      []string{catalogURL},
-			},
+		"embedded AI Catalog": {
+			module:   AICatalogModuleName,
+			data:     map[string]any{"spec_version": "1.0"},
+			artifact: &oasftypesv1.Descriptor{MediaType: CatalogMediaType, Digest: digest, Data: []byte(`{"specVersion":"1.0","entries":[]}`)},
+			wantType: CatalogMediaType, wantKind: "catalog", wantURL: "format=ai-catalog",
 		},
-		{
-			name:    "module data without an artifact",
-			wantErr: true,
+		"linked MCP server.json": {
+			module:   MCPModuleName,
+			data:     map[string]any{"name": "io.example/server", "connections": remotes},
+			artifact: &oasftypesv1.Descriptor{MediaType: ProtocolMCPServerJsonMediaType, Digest: digest, Size: 10, Urls: []string{"https://example.com/server.json"}},
+			wantType: ProtocolMCPServerJsonMediaType, wantKind: "mcp", wantURL: "https://example.com/server.json",
 		},
-		{
-			name: "urls without a document",
-			artifact: &oasftypesv1.Descriptor{
-				MediaType: CatalogMediaType,
-				Urls:      []string{catalogURL},
-			},
-			wantErr: true,
+		"linked AI Catalog": {
+			module:   AICatalogModuleName,
+			data:     map[string]any{"spec_version": "1.0"},
+			artifact: &oasftypesv1.Descriptor{MediaType: CatalogMediaType, Digest: digest, Size: 10, Urls: []string{"https://example.com/.well-known/ai-catalog.json"}},
+			wantType: CatalogMediaType, wantKind: "catalog", wantURL: "https://example.com/.well-known/ai-catalog.json",
 		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			record := corev1.New(&oasftypesv1.Record{
-				SchemaVersion: "1.0.0",
-				Name:          "Catalog",
-				Description:   "A stored catalog",
+				SchemaVersion: "1.2.0",
+				Name:          "example",
 				Version:       "1.0.0",
-				CreatedAt:     "2024-01-01T00:00:00Z",
-				Authors:       []string{"publisher"},
-				Skills: []*oasftypesv1.Skill{{
-					Name: "example/skill",
-				}},
-				Modules: []*oasftypesv1.Module{{
-					Name: AICatalogModuleName,
-					Data: &structpb.Struct{Fields: map[string]*structpb.Value{
-						"spec_version": structpb.NewStringValue("1.0"),
-					}},
-					Artifact: tc.artifact,
-				}},
+				Modules:       []*oasftypesv1.Module{{Name: tc.module, Data: toStruct(t, tc.data), Artifact: tc.artifact}},
 			})
-
 			adapter, err := record.Decode()
 			require.NoError(t, err)
 
-			got, err := RecordToCatalog(adapter)
-			if tc.wantErr {
-				require.Error(t, err)
-
-				return
-			}
-
+			entry, err := RecordToCatalog(adapter, WithPublicURL("https://Dir.example/"))
 			require.NoError(t, err)
-			assert.Equal(t, CatalogMediaType, got.GetType())
-			assert.Equal(t, "Catalog", got.GetDisplayName())
-			assert.Empty(t, got.GetUrl())
 
-			require.NotNil(t, got.GetData().GetStructValue())
-			fields := got.GetData().GetStructValue().GetFields()
-			assert.Equal(t, "1.0", fields["specVersion"].GetStringValue())
-			_, hasModuleField := fields["spec_version"]
-			assert.False(t, hasModuleField)
+			assert.Equal(t, "urn:air:dir.example:org.agntcy/ref/"+adapter.GetCid()+":"+tc.wantKind, entry.GetIdentifier())
+			assert.Equal(t, tc.wantType, entry.GetType())
+			assert.Equal(t, digest, entry.GetDigest())
+			assert.Nil(t, entry.GetData())
+
+			if strings.HasPrefix(tc.wantURL, "format=") {
+				assert.Equal(t, "https://Dir.example/v1/agents/"+adapter.GetCid()+"/export?"+tc.wantURL, entry.GetUrl())
+			} else {
+				assert.Equal(t, tc.wantURL, entry.GetUrl())
+			}
 		})
+	}
+}
+
+func TestCIDFromIdentifier(t *testing.T) {
+	t.Parallel()
+
+	for identifier, want := range map[string]string{
+		"urn:air:dir.example:org.agntcy/ref/baeare123":     "baeare123",
+		"urn:air:dir.example:org.agntcy/ref/baeare123:mcp": "baeare123",
+		"urn:air:labs.example.com:agent:travel":            "",
+		"urn:air:dir.example:org.agntcy/ref/":              "",
+	} {
+		cid, ok := CIDFromIdentifier(identifier)
+		assert.Equal(t, want, cid, identifier)
+		assert.Equal(t, want != "", ok, identifier)
 	}
 }
 

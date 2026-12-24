@@ -203,7 +203,9 @@ var _ = ginkgo.Describe("AI Catalog Go SDK conformance", func() {
 
 			wireEntry := findCatalogEntry(response.GetResults(), skillCID)
 			gomega.Expect(wireEntry.GetType()).To(gomega.Equal(catalog.MediaTypeAgentSkillsMarkdown))
-			gomega.Expect(wireEntry.GetData()).NotTo(gomega.BeNil())
+			// The skill's artifact is linked at the record's export, under its digest.
+			gomega.Expect(wireEntry.GetUrl()).To(gomega.HaveSuffix("/v1/agents/" + url.PathEscape(skillCID) + "/export?format=agent-skill"))
+			gomega.Expect(wireEntry.GetDigest()).To(gomega.HavePrefix("sha256:"))
 
 			entry, err := parseCatalogEntryFromListResponse(responseBody, skillCID)
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
