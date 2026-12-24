@@ -23,6 +23,14 @@ func (f *a2aFormatter) Format(record *corev1.Record) ([]byte, error) {
 		return nil, fmt.Errorf("record contains no data")
 	}
 
+	// The card is the module's artifact, written as stored, so its bytes match
+	// the artifact's digest.
+	if payload, ok, err := artifactPayload(record, translator.A2AModuleName); ok || err != nil {
+		return payload, err
+	}
+
+	// Only records from before OASF 1.2.0, which have no artifact, carry the
+	// card in module data.
 	a2aCard, err := translator.RecordToA2A(data)
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to translate record to A2A AgentCard: %w", ErrUnsupportedRecord, err)

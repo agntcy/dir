@@ -158,7 +158,7 @@ func buildTargets(cmd *cobra.Command, recs []*corev1.Record) ([]installTarget, [
 	for _, record := range recs {
 		label := getRecordLabel(record)
 
-		arts, err := agentinstall.DeriveArtifacts(record)
+		arts, err := deriveArtifacts(cmd.Context(), record)
 		if err != nil {
 			skipped = append(skipped, skippedRecord{label: label, reason: err.Error()})
 			presenter.Printf(cmd, "Warning: skipping %s: %s\n", label, err.Error())

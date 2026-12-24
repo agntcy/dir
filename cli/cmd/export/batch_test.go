@@ -300,6 +300,7 @@ func TestSkillBatchFormatter(t *testing.T) {
 }
 
 func TestSkillBundleBatchFormatter(t *testing.T) {
+	testSkillDirectoryBatchFormatter(t, "agent-skill", newSkillBundleTestRecord)
 	testSkillDirectoryBatchFormatter(t, "agent-skill-bundle", newSkillBundleTestRecord)
 }
 
