@@ -684,3 +684,35 @@ func TestA2AFormatter_WritesTheStoredCard(t *testing.T) {
 	// Byte for byte, so the bytes match the artifact's digest.
 	assert.True(t, bytes.Equal(stored, output), "got %s", output)
 }
+
+func TestAICatalogFormatter_WritesTheStoredCatalog(t *testing.T) {
+	f, err := exportfmt.GetFormatter("ai-catalog")
+	require.NoError(t, err)
+	assert.Equal(t, ".json", f.FileExtension())
+
+	stored := []byte("{\n  \"specVersion\": \"1.0\",\n  \"entries\": []\n}\n")
+
+	data, err := structpb.NewStruct(map[string]any{
+		"schema_version": "1.2.0",
+		"name":           "catalog",
+		"version":        "1.0.0",
+		"modules": []any{map[string]any{
+			"name": "integration/ai_catalog",
+			"data": map[string]any{"spec_version": "1.0"},
+			"artifact": map[string]any{
+				"media_type": "application/ai-catalog+json",
+				"digest":     "sha256:00",
+				"data":       base64.StdEncoding.EncodeToString(stored),
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	output, err := f.Format(&corev1.Record{Data: data})
+	require.NoError(t, err)
+	// Byte for byte, so its digest and its publisher's signature still verify.
+	assert.True(t, bytes.Equal(stored, output), "got %s", output)
+
+	_, err = f.Format(newTestRecord())
+	require.ErrorIs(t, err, exportfmt.ErrUnsupportedRecord)
+}
