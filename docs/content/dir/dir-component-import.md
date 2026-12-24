@@ -60,6 +60,11 @@ for configuration details and YAML examples for each method.
 | `mcp` | Local MCP server JSON | `--file-path` |
 | `a2a` | Local A2A AgentCard JSON | `--file-path` |
 | `agent-skill` | Local Agent Skills directory with `SKILL.md` | `--file-path` |
+| `ai-catalog` | Local AI Catalog document, or a directory of them; each becomes one record that stores it as published | `--file-path` |
+| `oasf` | Local OASF records, for example `--dry-run` output | `--file-path` |
+
+Imported records are OASF 1.2.0: the Agent Card, `server.json`, `SKILL.md` or AI Catalog
+is in the module's `artifact`, with the digest of its bytes. See [AI Catalog](dir-ai-catalog.md).
 
 ## Export
 
@@ -81,13 +86,18 @@ for [discovery](dir-component-routing.md) (`--name`, `--version`, `--module`, `-
 | Format | Output | Description |
 |--------|--------|-------------|
 | `oasf` | `.json` | Raw OASF record JSON (default) |
-| `a2a` | `.json` | A2A AgentCard JSON for Agent-to-Agent protocol interop |
-| `agent-skill` | `.md` | `SKILL.md` artifact for agentic CLIs (Cursor, Claude Code, etc.) |
+| `a2a` | `.json` | The stored A2A AgentCard, as stored |
+| `agent-skill` | `.md` or `.gzip` | The stored `SKILL.md`, or the skill bundle when that is what the record stores |
+| `mcp` | `.json` | The stored MCP `server.json`, as stored |
+| `ai-catalog` | `.json` | The stored AI Catalog document, as stored |
 | `mcp-ghcopilot` | `.json` | GitHub Copilot MCP configuration JSON |
 | `mcp-claudecode` | `.json` | Claude Code MCP configuration JSON (`.mcp.json` `mcpServers` shape) |
 | `mcp-cursor` | `.json` | Cursor IDE MCP configuration JSON (`.cursor/mcp.json` `mcpServers` shape) |
 
-Batch behaviour varies by format: `a2a` and `oasf` produce one file per record,
+A payload the record only links is fetched over `https` and checked against the artifact's
+digest and size first (`--allow-http`, `--allow-private`, `--max-artifact-size`).
+
+Batch behaviour varies by format: `a2a`, `mcp`, `ai-catalog` and `oasf` produce one file per record,
 `agent-skill` produces one subdirectory per skill, and `mcp-ghcopilot` / `mcp-claudecode` / `mcp-cursor`
 merge all matched MCP servers into a single configuration file.
 
@@ -95,6 +105,7 @@ merge all matched MCP servers into a single configuration file.
 
 - [Sync](dir-component-routing.md#synchronization) — Directory-to-Directory replication
 - [Records](dir-component-records-validation.md) — the OASF record model that import and export target
+- [AI Catalog](dir-ai-catalog.md) — embedded and linked artifacts, and the Directory as an AI Catalog
 - [Usage Guide — Import](dir-features-scenarios.md#import) — import CLI walkthroughs
 - [Usage Guide — Export](dir-features-scenarios.md#export) — export CLI walkthroughs
 - [CLI Reference — Import Operations](dir-cli-reference.md#import-operations) — `dirctl import` flags
