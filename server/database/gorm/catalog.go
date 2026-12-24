@@ -139,6 +139,10 @@ func (d *DB) GetCatalogEntries(opts ...types.CatalogQueryOption) ([]*catalogv1.C
 			catalogv1.WithPublicURL(cfg.PublicURL),
 		}
 
+		if cfg.InlineNested {
+			opts = append(opts, catalogv1.WithInlineNested())
+		}
+
 		if metrics, err := d.GetUsageMetrics(records[i].RecordCID); err == nil {
 			opts = append(opts, catalogv1.WithUsageMetrics(metrics))
 		} else {
@@ -166,8 +170,24 @@ func (d *DB) catalogQuery(recordCfg *types.RecordFilters, cfg *types.CatalogFilt
 	query := d.recordQuery(recordCfg)
 	query = applyKnownCatalogModuleFilter(query)
 	query = applyMediaTypeFilter(query, cfg.MediaTypeFilters)
+	query = applyArtifactDigestFilter(query, cfg.ArtifactDigests)
 
 	return applyTagFilter(query, cfg.TagFilters)
+}
+
+// applyArtifactDigestFilter restricts the query to records with a module
+// artifact of one of digests.
+func applyArtifactDigestFilter(query *gorm.DB, digests []string) *gorm.DB {
+	if len(digests) == 0 {
+		return query
+	}
+
+	return query.Where(`
+EXISTS (
+	SELECT 1 FROM modules digest_modules
+	WHERE digest_modules.record_cid = records.record_cid
+	AND digest_modules.artifact_digest IN ?
+)`, digests)
 }
 
 func applyKnownCatalogModuleFilter(query *gorm.DB) *gorm.DB {

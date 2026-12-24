@@ -132,6 +132,7 @@ type convertOptions struct {
 	usageMetrics     UsageMetricsData
 	trustStatus      *TrustStatus
 	publicURL        string
+	inlineNested     bool
 }
 
 type ConvertOption func(*convertOptions)
@@ -142,6 +143,14 @@ type ConvertOption func(*convertOptions)
 func WithPublicURL(publicURL string) ConvertOption {
 	return func(opts *convertOptions) {
 		opts.publicURL = strings.TrimRight(publicURL, "/")
+	}
+}
+
+// WithInlineNested embeds the nested catalog of a record with several
+// artifacts, as its ai-catalog export serves it, instead of linking it there.
+func WithInlineNested() ConvertOption {
+	return func(opts *convertOptions) {
+		opts.inlineNested = true
 	}
 }
 
@@ -331,6 +340,13 @@ func RecordToCatalog(record coretypes.Record, opts ...ConvertOption) (*CatalogEn
 		},
 		TrustManifests: trustManifests,
 	}
+	// Under a public URL the nested catalog is linked at the record's
+	// ai-catalog export, which serves it. The link has no digest: the export is
+	// built when it is read.
+	if options.publicURL != "" && !options.inlineNested {
+		containerEntry.Artifact = &CatalogEntry_Url{Url: NestedCatalogURL(options.publicURL, recordCid)}
+	}
+
 	injectScanManifest(containerEntry, options.scanReports)
 	injectUsageMetrics(containerEntry, options.usageMetrics)
 	injectTrustStatus(containerEntry, options.trustStatus)
@@ -616,6 +632,12 @@ func Identifier(publicURL, name, kind string) string {
 	}
 
 	return strings.TrimSuffix("urn:air:"+publisher+":"+name+":"+kind, ":")
+}
+
+// NestedCatalogURL is the URL of the nested catalog of a record with several
+// artifacts: its ai-catalog export under publicURL.
+func NestedCatalogURL(publicURL, cid string) string {
+	return strings.TrimRight(publicURL, "/") + "/v1/agents/" + url.PathEscape(cid) + "/export?format=ai-catalog"
 }
 
 // CIDFromIdentifier returns the CID of the record a Directory entry

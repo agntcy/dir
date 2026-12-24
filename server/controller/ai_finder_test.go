@@ -601,10 +601,10 @@ func TestWellKnown(t *testing.T) {
 		filter, identifier string
 		tags               []string
 	}{
-		"A2A Agents":          {catalogv1.ProtocolA2ACardJsonMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:a2a", []string{"a2a"}},
-		"MCP Servers":         {catalogv1.ProtocolMCPCardJsonMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:mcp", []string{"mcp"}},
-		"Agent Skills":        {catalogv1.ProtocolAgentSkillsMdMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:skill", []string{"skills"}},
-		"Agent Skill Bundles": {catalogv1.ProtocolAgentSkillsBundleMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:skill-bundle", []string{"skills"}},
+		"A2A Agents":   {catalogv1.ProtocolA2ACardJsonMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:a2a", []string{"a2a"}},
+		"MCP Servers":  {catalogv1.ProtocolMCPServerJsonMediaType + "," + catalogv1.ProtocolMCPCardJsonMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:mcp", []string{"mcp"}},
+		"Agent Skills": {catalogv1.ProtocolAgentSkillsMdMediaType + "," + catalogv1.ProtocolAgentSkillsBundleMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:skill", []string{"skills"}},
+		"AI Catalogs":  {catalogv1.CatalogMediaType, "urn:air:ai-catalog.example:org.agntcy/catalog:catalog", []string{"catalogs"}},
 	}
 
 	for _, entry := range catalog.GetEntries() {
