@@ -40,7 +40,7 @@ RUN xx-verify /bin/dirctl
 
 # Runtime stage - Alpine rather than distroless so that documented workflows composing
 # multiple dirctl calls (pipes, `--output json` into jq) are runnable with this image.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Upgrade every package, not just the ones known to be vulnerable: Alpine publishes
 # security fixes to its package repository before it rebuilds the base image
