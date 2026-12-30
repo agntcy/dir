@@ -3,8 +3,8 @@ module github.com/agntcy/dir/api
 go 1.27.5
 
 require (
-	buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261126120152-485fe04ba76e.2
-	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261202142307-44d8ed8959ae.2
+	buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261223094333-aa74e73fd30d.2
+	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261223094350-2fb3b4bac199.2
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
 	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2

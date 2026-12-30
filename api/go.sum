@@ -1,7 +1,7 @@
-buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261126120152-485fe04ba76e.2 h1:nW/vtNPNJ3AGutHbfheVuXre4agZ2d3jM4qXEVBNk7A=
-buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261126120152-485fe04ba76e.2/go.mod h1:OKrypRTN8TPQY+X9elmC8r4XIo+5jZbfVEo2O1zm3FY=
-buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261202142307-44d8ed8959ae.2 h1:KQOrY62kegBd3qEjPCWJkstKDbd01nOuJrwS8hv84uU=
-buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261202142307-44d8ed8959ae.2/go.mod h1:fFU895SO7wQQGKQjtcNazRJgE8pigwfwTLmf4W2gRsk=
+buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261223094333-aa74e73fd30d.2 h1:qjJdeNMf9zqiM4Qq2A7n+I7C3bUj68AwQYIOsXRYht4=
+buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261223094333-aa74e73fd30d.2/go.mod h1:OKrypRTN8TPQY+X9elmC8r4XIo+5jZbfVEo2O1zm3FY=
+buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261223094350-2fb3b4bac199.2 h1:Rg4bBGIqYOkPFgvAjPi7MHCNkOhAdk/SSKYhYntjcW4=
+buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261223094350-2fb3b4bac199.2/go.mod h1:fFU895SO7wQQGKQjtcNazRJgE8pigwfwTLmf4W2gRsk=
 buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2 h1:9T4vYNf3ELQigBJinwuONI93AksdDBEA2PxnsjbDCOU=
 buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2/go.mod h1:TCt1lluMFnctISJXvkIQ4x3ABrPuUKCWKyjKdkJNBpw=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
