@@ -48,6 +48,12 @@ limit: 100                    # 0 = no limit
 #     domains:
 #       - name: technology/software_engineering
 #         id: 102
+#     modules:
+#       - name: my-custom-module
+#         data:
+#           owner: alice@example.com
+#           team: platform
+#           visibility: org
 #
 #   # extractor: LLM-free enrichment with the OASF taxonomy model, in-process
 #   # from local assets or against a running OASF-SDK server (this is what the
