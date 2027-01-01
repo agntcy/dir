@@ -5,6 +5,7 @@ package importcmd
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -117,6 +118,47 @@ func TestOverlayDryRunFileRenamesToNewCID(t *testing.T) {
 	files := dryRunFiles(dir)
 	require.Len(t, files, 1)
 	assert.NotContains(t, files, filepath.Base(old), "the file is named after the updated record's CID")
+}
+
+// TestConfigModulesReachDryRunOutput checks modules from enricher.static.modules
+// are written into the records a --dry-run saves.
+func TestConfigModulesReachDryRunOutput(t *testing.T) {
+	cfg := writeConfig(t, `
+enricher:
+  static:
+    modules:
+      - name: external/platform
+        data:
+          owner: alice@example.com
+`)
+
+	o, flags := newTestOptions(t, "--config", cfg)
+	require.NoError(t, o.loadConfig(flags))
+
+	dir := t.TempDir()
+	writeDryRunRecord(t, dir, testRecord(t, "example.com/a"))
+
+	require.NoError(t, applyOverlayToDryRunDir(dir, o.recordOverlay(), map[string]time.Time{}, &types.ImportResult{}))
+
+	files := dryRunFiles(dir)
+	require.Len(t, files, 1)
+
+	for name := range files {
+		payload, err := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, err)
+
+		var data map[string]any
+		require.NoError(t, json.Unmarshal(payload, &data))
+
+		modules, ok := data["modules"].([]any)
+		require.True(t, ok, "dry-run record has modules")
+		require.Len(t, modules, 1)
+
+		mod, ok := modules[0].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "external/platform", mod["name"])
+		assert.Equal(t, map[string]any{"owner": "alice@example.com"}, mod["data"])
+	}
 }
 
 // TestApplyOverlayToDryRunDirLeavesEarlierRecordsAlone checks that an

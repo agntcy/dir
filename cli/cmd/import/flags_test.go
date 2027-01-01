@@ -103,9 +103,45 @@ func TestParseModuleFlagJSONAndFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "external/team", mod["name"])
 
+	// A bare path is accepted as well as the @path form.
+	mod, err = parseModuleFlag(path)
+	require.NoError(t, err)
+	assert.Equal(t, "external/team", mod["name"])
+
 	_, err = parseModuleFlag(`{"data":{}}`)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "name")
+}
+
+func TestFlagModuleReplacesConfigModule(t *testing.T) {
+	path := writeConfig(t, `
+type: agent-skill
+file_path: skills/release-notes
+enricher:
+  static:
+    modules:
+      - name: external/platform
+        data:
+          owner: from-file
+          team: platform
+      - name: external/audit
+        data:
+          sink: file
+`)
+
+	modPath := filepath.Join(t.TempDir(), "platform.json")
+	require.NoError(t, os.WriteFile(modPath, []byte(`{"name":"external/platform","data":{"owner":"from-flag"}}`), 0o600))
+
+	o, flags := newTestOptions(t, "--config", path,
+		"--module", modPath,
+		"--module", `{"name":"external/extra","data":{"k":"v"}}`)
+	require.NoError(t, o.loadConfig(flags))
+
+	require.Len(t, o.parsedModules, 3)
+	assert.Equal(t, "external/platform", o.parsedModules[0]["name"])
+	assert.Equal(t, map[string]any{"owner": "from-flag"}, o.parsedModules[0]["data"], "the flag replaces the config module")
+	assert.Equal(t, "external/audit", o.parsedModules[1]["name"])
+	assert.Equal(t, "external/extra", o.parsedModules[2]["name"])
 }
 
 func TestAppendModulesRejectsSameName(t *testing.T) {

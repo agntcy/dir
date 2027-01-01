@@ -199,7 +199,7 @@ func appendModules(data *structpb.Struct, modules []map[string]any) error {
 		val := structpb.NewStructValue(st)
 
 		if _, ok := existing[name]; ok {
-			return fmt.Errorf("module %q already exists on the record; --module only adds modules the importer did not generate", name)
+			return fmt.Errorf("module %q already exists on the record; import only appends modules the importer did not generate", name)
 		}
 
 		existing[name] = struct{}{}

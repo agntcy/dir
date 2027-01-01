@@ -46,8 +46,14 @@ type options struct {
 	Domains []string
 	Modules []string
 
-	// parsedModules is the decoded --module values (inline JSON or @path).
+	// parsedModules is the decoded --module values (inline JSON or @path),
+	// merged with the modules from the config file (a flag replaces a config
+	// module with the same name).
 	parsedModules []map[string]any
+
+	// fileModules are the modules from enricher.static.modules in --config,
+	// before the --module flags are merged on top.
+	fileModules []map[string]any
 
 	// needsAutoProvision is set when mode auto was selected but the local model
 	// is not available yet. runImport provisions it and resolves the extractor.
@@ -78,7 +84,7 @@ func addImportFlags(fs *pflag.FlagSet, o *options) {
 	fs.StringVar(&o.Mode, "mode", "", "How skills and domains are filled: auto (local model), llm, or static (only values set by hand). Default: auto when no enricher is set in --config")
 	fs.StringArrayVar(&o.Skills, "skill", nil, "OASF skill name to set on every record (repeatable; no numeric id required)")
 	fs.StringArrayVar(&o.Domains, "domain", nil, "OASF domain name to set on every record (repeatable; no numeric id required)")
-	fs.StringArrayVar(&o.Modules, "module", nil, "Module to append: inline JSON object, or @path/to/module.json (repeatable; fails if the record already has a module with that name)")
+	fs.StringArrayVar(&o.Modules, "module", nil, "Module to append: inline JSON object, @path, or path to a module JSON file (repeatable; replaces a config module with the same name; fails if the record already has a module with that name)")
 	fs.StringArrayVar(&o.Authors, "author", nil, "Author string (repeatable; overrides authors derived from the source)")
 
 	fs.BoolVar(&o.Sign, "sign", false, "Sign records after pushing")

@@ -259,6 +259,67 @@ enricher:
 	require.NoError(t, o.Enricher.Validate())
 }
 
+// TestLoadConfigStaticModules loads enricher.static.modules and checks they
+// reach the module list appended to each record.
+func TestLoadConfigStaticModules(t *testing.T) {
+	path := writeConfig(t, `
+type: agent-skill
+file_path: skills/release-notes
+enricher:
+  static:
+    skills:
+      - name: natural_language_processing/text_completion
+        id: 10201
+    modules:
+      - name: external/platform
+        data:
+          owner: alice@example.com
+          visibility: org
+`)
+
+	o, flags := newTestOptions(t, "--config", path)
+	require.NoError(t, o.loadConfig(flags))
+
+	require.Len(t, o.parsedModules, 1)
+	assert.Equal(t, "external/platform", o.parsedModules[0]["name"])
+	assert.Equal(t, map[string]any{"owner": "alice@example.com", "visibility": "org"}, o.parsedModules[0]["data"])
+	require.True(t, o.recordOverlay().needed())
+}
+
+func TestLoadConfigStaticModulesRequireUniqueNames(t *testing.T) {
+	t.Run("missing name", func(t *testing.T) {
+		path := writeConfig(t, `
+enricher:
+  static:
+    modules:
+      - data:
+          owner: alice@example.com
+`)
+
+		o, flags := newTestOptions(t, "--config", path)
+		err := o.loadConfig(flags)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "enricher.static.modules[0]: module must have a name")
+	})
+
+	t.Run("duplicate name", func(t *testing.T) {
+		path := writeConfig(t, `
+enricher:
+  static:
+    modules:
+      - name: external/platform
+        data: {owner: alice}
+      - name: external/platform
+        data: {owner: bob}
+`)
+
+		o, flags := newTestOptions(t, "--config", path)
+		err := o.loadConfig(flags)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `module "external/platform" is already given by enricher.static.modules[0]`)
+	})
+}
+
 // referenceWithEnricher returns the committed reference file with the commented
 // `enricher:` section reduced to the single named block (llm, static or
 // extractor) and uncommented.

@@ -172,7 +172,7 @@ func (o *options) wrapExtractor(skills, domains []taxonomyEntryID) {
 }
 
 func (o *options) parseModules() error {
-	o.parsedModules = nil
+	flagModules := make([]map[string]any, 0, len(o.Modules))
 	seen := map[string]int{}
 
 	for i, raw := range o.Modules {
@@ -189,10 +189,45 @@ func (o *options) parseModules() error {
 
 		seen[name] = i
 
-		o.parsedModules = append(o.parsedModules, mod)
+		flagModules = append(flagModules, mod)
 	}
 
+	o.parsedModules = mergeModules(o.fileModules, flagModules)
+
 	return nil
+}
+
+// mergeModules adds the --module flags on top of the modules from the config
+// file: a flag with the same name replaces the config module in place.
+func mergeModules(fromFile, fromFlags []map[string]any) []map[string]any {
+	if len(fromFile) == 0 && len(fromFlags) == 0 {
+		return nil
+	}
+
+	out := make([]map[string]any, 0, len(fromFile)+len(fromFlags))
+	index := make(map[string]int, len(fromFile)+len(fromFlags))
+
+	for _, mod := range fromFile {
+		name, _ := mod["name"].(string)
+		index[name] = len(out)
+
+		out = append(out, mod)
+	}
+
+	for _, mod := range fromFlags {
+		name, _ := mod["name"].(string)
+		if at, ok := index[name]; ok {
+			out[at] = mod
+
+			continue
+		}
+
+		index[name] = len(out)
+
+		out = append(out, mod)
+	}
+
+	return out
 }
 
 func parseModuleFlag(raw string) (map[string]any, error) {
@@ -201,13 +236,18 @@ func parseModuleFlag(raw string) (map[string]any, error) {
 		return nil, errors.New("value is empty")
 	}
 
-	if path, ok := strings.CutPrefix(payload, "@"); ok {
-		path = strings.TrimSpace(path)
+	path := ""
+	if rest, ok := strings.CutPrefix(payload, "@"); ok {
+		path = strings.TrimSpace(rest)
 		if path == "" {
 			return nil, errors.New("@path is empty")
 		}
+	} else if !strings.HasPrefix(payload, "{") && !strings.HasPrefix(payload, "[") {
+		path = payload
+	}
 
-		data, err := os.ReadFile(path) //nolint:gosec // Path is a user-supplied --module @file.
+	if path != "" {
+		data, err := os.ReadFile(path) //nolint:gosec // Path is a user-supplied --module value.
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", path, err)
 		}

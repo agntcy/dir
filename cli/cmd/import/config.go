@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"strings"
 
 	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	"github.com/agntcy/dir-importer/config"
@@ -60,6 +61,14 @@ type llmEnricherFileConfig struct {
 type staticEnricherFileConfig struct {
 	Skills  []taxonomyEntry `yaml:"skills"`
 	Domains []taxonomyEntry `yaml:"domains"`
+	Modules []moduleFile    `yaml:"modules"`
+}
+
+// moduleFile is one entry of enricher.static.modules: the module name and its
+// data fields, appended to every record the import produces.
+type moduleFile struct {
+	Name string         `yaml:"name"`
+	Data map[string]any `yaml:"data"`
 }
 
 type toolHostFileConfig struct {
@@ -105,7 +114,7 @@ func (o *options) loadConfig(flags *pflag.FlagSet) error {
 	// Close a closer left by a previous invocation instead of dropping it.
 	o.closeExtractor()
 	o.Enricher = enricherconfig.Config{}
-	o.mergedSkills, o.mergedDomains, o.parsedModules = nil, nil, nil
+	o.mergedSkills, o.mergedDomains, o.parsedModules, o.fileModules = nil, nil, nil, nil
 
 	configFile := o.ConfigFile
 	if configFile == "" {
@@ -147,6 +156,13 @@ func (o *options) applyFileAndRestoreFlags(flags *pflag.FlagSet, configFile stri
 		return nil, nil, false, err
 	}
 
+	fileModules, err := staticModulesFromFile(fc.Enricher.Static)
+	if err != nil {
+		return nil, nil, false, err
+	}
+
+	o.fileModules = fileModules
+
 	fileHasEnricher := fc.Enricher.LLM != nil || fc.Enricher.Static != nil || fc.Enricher.Extractor != nil
 	snap := snapshotFlagOverrides(flags, o)
 
@@ -156,6 +172,39 @@ func (o *options) applyFileAndRestoreFlags(flags *pflag.FlagSet, configFile stri
 	snap.restore(flags, o)
 
 	return fileStatic, fc.Enricher.Extractor, fileHasEnricher, nil
+}
+
+// staticModulesFromFile converts enricher.static.modules from --config into the
+// module maps appended to each record, rejecting missing and repeated names.
+func staticModulesFromFile(static *staticEnricherFileConfig) ([]map[string]any, error) {
+	if static == nil || len(static.Modules) == 0 {
+		return nil, nil
+	}
+
+	seen := make(map[string]int, len(static.Modules))
+	modules := make([]map[string]any, 0, len(static.Modules))
+
+	for i, m := range static.Modules {
+		name := strings.TrimSpace(m.Name)
+		if name == "" {
+			return nil, fmt.Errorf("enricher.static.modules[%d]: module must have a name", i)
+		}
+
+		if first, dup := seen[name]; dup {
+			return nil, fmt.Errorf("enricher.static.modules[%d]: module %q is already given by enricher.static.modules[%d]", i, name, first)
+		}
+
+		seen[name] = i
+
+		mod := map[string]any{"name": name}
+		if m.Data != nil {
+			mod["data"] = m.Data
+		}
+
+		modules = append(modules, mod)
+	}
+
+	return modules, nil
 }
 
 type flagOverrides struct {
